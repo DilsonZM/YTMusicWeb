@@ -118,6 +118,8 @@ error 501 en la siguiente petición keep-alive).
 - Pruebas de seguridad: token, Host/Origin, traversal, límites, keep-alive.
 - Documentación: README, ARCHITECTURE, API, COMPATIBILITY, TESTING, CHANGELOG.
 - Capturas en `docs/assets/` y evidencia detallada en `docs/TESTING.md`.
+- Repositorio publicado en <https://github.com/DilsonZM/YTMusicWeb>, rama `main`,
+  con guía de contribución, política de seguridad, roadmap e integración continua.
 
 ## Decisiones y problemas corregidos
 
@@ -132,7 +134,9 @@ error 501 en la siguiente petición keep-alive).
    corresponde al prefijo (`Big Buck Bunny - Official...`).
 8. Se corrigió la regresión de progreso y la velocidad de conversión.
 9. Se corrigió el consumo de cuerpo en endpoints de cancelación (keep-alive).
-10. No se crearon commits ni se modificaron repositorios remotos.
+10. Se creó el repositorio Git local y se publicó en
+    <https://github.com/DilsonZM/YTMusicWeb>, con autorización explícita del usuario.
+    No se publicó contenido multimedia descargado.
 
 ## Pendiente / próximos pasos
 

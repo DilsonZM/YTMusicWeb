@@ -55,7 +55,10 @@ Se conservará intacto su comportamiento y se reutilizarán `metadata_args`, `pr
 9. **Límites.** Máximo 1000 entradas por análisis/trabajo, cuerpo JSON 2 MiB, log en memoria 4000
    líneas por trabajo, inspecciones retenidas 1 hora. Valores elegidos por estabilidad; configurables
    donde tiene sentido.
-10. **Repositorio Git.** No existe `.git`; no se crearán commits ni publicaciones.
+10. **Repositorio Git.** Al inicio no existía `.git`. Con autorización explícita del
+    usuario se creó un repositorio local y se publicó en
+    <https://github.com/DilsonZM/YTMusicWeb> (rama `main`, tag `v1.0.0`). No se
+    modificó ningún repositorio ajeno ni se publicó contenido multimedia de terceros.
 
 ## 3. Arquitectura objetivo
 
@@ -169,3 +172,6 @@ navegador de carpetas, recarga, cancelación y resumen.
 Queda pendiente únicamente la prueba física en un estéreo SoundStream y en un
 USB/SD real; no se declara como realizada. El detalle de evidencias, decisiones y
 problemas corregidos está en `PROGRESS.md` y `docs/TESTING.md`.
+
+Repositorio publicado: <https://github.com/DilsonZM/YTMusicWeb> (rama `main`,
+tag `v1.0.0`).
