@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+.DS_Store
+.env
+.venv/
+venv/
+build/
+dist/
+*.tmp
+*.part
+.ytmusic-web-tmp/

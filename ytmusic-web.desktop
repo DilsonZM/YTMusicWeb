@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=YTMusic Web
+GenericName=Descargador de música y video
+Comment=Descarga audio y video de YouTube con metadatos y carátula
+Exec=ytmusic-web
+TryExec=ytmusic-web
+Icon=multimedia-player
+Terminal=false
+Categories=AudioVideo;
+Keywords=youtube;musica;mp3;avi;descarga;
+StartupNotify=true

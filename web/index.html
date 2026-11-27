@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="ytmw-token" content="__YTMUSIC_TOKEN__">
+  <meta name="ytmw-version" content="__YTMUSIC_VERSION__">
+  <meta name="description" content="YTMusic Web: descarga local de audio y video de YouTube con metadatos y carátula.">
+  <title>YTMusic Web</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Saltar al contenido</a>
+
+  <svg class="icon-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.2"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.2-1.2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.7-4L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.7 4L21 14"/><path d="M21 20v-6h-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19Z"/><path d="M12 9v5M12 17.5v.1"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.1"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.1M3 12h.1M3 18h.1"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24"><path d="m15 4 5 5L7 22H2v-5Z"/><path d="m14 5 5 5"/><path d="M6 3v4M4 5h4M19 16v4M17 18h4"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  </svg>
+
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg class="icon"><use href="#i-logo"></use></svg>
+      </span>
+      <div class="brand-text">
+        <h1>YTMusic <span>Web</span></h1>
+        <p>Tu música de YouTube, lista para el estéreo.</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="engine-status" id="engineStatus" aria-live="polite">
+        <span class="engine-placeholder">Comprobando motor…</span>
+      </div>
+      <button class="icon-button" id="themeToggle" type="button" aria-label="Cambiar tema" title="Cambiar tema">
+        <svg class="icon" id="themeIcon"><use href="#i-monitor"></use></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="app-main" id="main">
+    <section class="inspect-band" aria-labelledby="inspectHeading">
+      <div class="inspect-intro">
+        <h2 id="inspectHeading">¿Qué quieres descargar?</h2>
+        <p>Pega una playlist, un canal o un video de YouTube. Verás las canciones antes de empezar.</p>
+      </div>
+      <form class="inspect-form" id="inspectForm" novalidate>
+        <label class="sr-only" for="urlInput">URL de YouTube</label>
+        <div class="url-field">
+          <svg class="icon url-icon" aria-hidden="true"><use href="#i-link"></use></svg>
+          <input id="urlInput" name="url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://www.youtube.com/playlist?list=…">
+          <button class="icon-button subtle" id="clearUrlBtn" type="button" aria-label="Limpiar URL" title="Limpiar" hidden>
+            <svg class="icon"><use href="#i-x"></use></svg>
+          </button>
+        </div>
+        <button class="btn btn-primary" id="inspectBtn" type="submit">
+          <svg class="icon"><use href="#i-search"></use></svg>
+          <span>Analizar</span>
+        </button>
+        <button class="btn btn-ghost" id="cancelInspectBtn" type="button" hidden>
+          <svg class="icon"><use href="#i-x"></use></svg>
+          <span>Cancelar</span>
+        </button>
+      </form>
+      <div class="inspect-status" id="inspectStatus" role="status" aria-live="polite" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="inspectStatusText">Analizando…</span>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <section class="panel playlist-panel" aria-labelledby="playlistTitle">
+        <header class="panel-head">
+          <div class="playlist-heading">
+            <p class="eyebrow">Playlist</p>
+            <h2 id="playlistTitle">Sin analizar</h2>
+            <p class="playlist-subtitle" id="playlistSubtitle">Pega una URL arriba para empezar.</p>
+          </div>
+          <div class="badge-row" id="playlistBadges"></div>
+        </header>
+
+        <div class="playlist-toolbar" id="playlistToolbar" hidden>
+          <div class="search-field">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            <label class="sr-only" for="searchInput">Buscar canción</label>
+            <input id="searchInput" type="search" autocomplete="off" placeholder="Buscar por título, artista o canal…">
+            <span class="search-count" id="filterCount"></span>
+          </div>
+          <div class="selection-actions" role="group" aria-label="Selección">
+            <button class="chip" type="button" data-select="all">Todo</button>
+            <button class="chip" type="button" data-select="none">Nada</button>
+            <button class="chip" type="button" data-select="invert">Invertir</button>
+          </div>
+          <button class="text-button" id="selectVisibleBtn" type="button" title="Seleccionar solo los resultados visibles">
+            <svg class="icon"><use href="#i-check"></use></svg>
+            Seleccionar visibles
+          </button>
+        </div>
+
+        <div class="selection-summary" id="selectionSummary" hidden>
+          <span><strong id="selectedCount">0</strong> <span id="selectedLabel">seleccionadas</span></span>
+          <span class="dot-sep" aria-hidden="true"></span>
+          <span id="selectedDuration">0 min</span>
+          <span class="dot-sep" aria-hidden="true"></span>
+          <span id="estimatedSize">—</span>
+          <span class="unknown-durations" id="unknownDurations" hidden></span>
+          <span class="summary-spacer"></span>
+          <span class="selection-hint"><kbd>Espacio</kbd> alterna · <kbd>↑</kbd><kbd>↓</kbd> navegan</span>
+        </div>
+
+        <div class="playlist-scroll" id="playlistScroll">
+          <div class="empty-state" id="playlistEmpty">
+            <span class="empty-icon"><svg class="icon"><use href="#i-list"></use></svg></span>
+            <h3>Aún no hay canciones</h3>
+            <p>Analiza una playlist para ver cada video, su duración y disponibilidad.</p>
+            <p class="empty-hint">Todas las canciones disponibles quedan seleccionadas por defecto.</p>
+          </div>
+
+          <div class="skeleton-list" id="playlistSkeleton" hidden aria-hidden="true">
+            <div class="skeleton-row"><span class="skeleton skeleton-check"></span><span class="skeleton skeleton-thumb"></span><span class="skeleton skeleton-lines"></span><span class="skeleton skeleton-time"></span></div>
+            <div class="skeleton-row"><span class="skeleton skeleton-check"></span><span class="skeleton skeleton-thumb"></span><span class="skeleton skeleton-lines"></span><span class="skeleton skeleton-time"></span></div>
+            <div class="skeleton-row"><span class="skeleton skeleton-check"></span><span class="skeleton skeleton-thumb"></span><span class="skeleton skeleton-lines"></span><span class="skeleton skeleton-time"></span></div>
+            <div class="skeleton-row"><span class="skeleton skeleton-check"></span><span class="skeleton skeleton-thumb"></span><span class="skeleton skeleton-lines"></span><span class="skeleton skeleton-time"></span></div>
+            <div class="skeleton-row"><span class="skeleton skeleton-check"></span><span class="skeleton skeleton-thumb"></span><span class="skeleton skeleton-lines"></span><span class="skeleton skeleton-time"></span></div>
+          </div>
+
+          <div class="inline-error" id="inspectError" hidden>
+            <span class="inline-error-icon"><svg class="icon"><use href="#i-alert"></use></svg></span>
+            <div>
+              <h3>No se pudo analizar</h3>
+              <p id="inspectErrorMessage"></p>
+            </div>
+          </div>
+
+          <div class="filter-empty" id="filterEmpty" hidden>
+            <svg class="icon"><use href="#i-search"></use></svg>
+            <p>Ningún resultado coincide con el filtro.</p>
+            <button class="text-button" id="clearFilterBtn" type="button">Limpiar búsqueda</button>
+          </div>
+
+          <ol class="track-list" id="trackList" role="listbox" aria-multiselectable="true" aria-label="Canciones de la playlist" hidden></ol>
+        </div>
+      </section>
+
+      <aside class="panel config-panel" aria-labelledby="configTitle">
+        <header class="panel-head config-head">
+          <div>
+            <p class="eyebrow">Ajustes</p>
+            <h2 id="configTitle">Configuración</h2>
+          </div>
+          <span class="profile-pill" id="profileBadge">Audio carro</span>
+        </header>
+
+        <div class="config-scroll">
+          <section class="config-section">
+            <div class="section-title">
+              <h3>Perfil rápido</h3>
+              <button class="icon-button tiny" id="profileInfoBtn" type="button" aria-label="Información sobre perfiles" title="Los perfiles rellenan los controles; puedes ajustarlos después.">
+                <svg class="icon"><use href="#i-info"></use></svg>
+              </button>
+            </div>
+            <div class="profile-grid" id="profileGrid" role="group" aria-label="Perfiles rápidos"></div>
+          </section>
+
+          <section class="config-section">
+            <div class="section-title">
+              <h3>Salida</h3>
+              <div class="segmented compact" id="modeControl" role="group" aria-label="Tipo de descarga">
+                <button type="button" data-mode="audio" class="is-active"><svg class="icon"><use href="#i-audio"></use></svg>Audio</button>
+                <button type="button" data-mode="video"><svg class="icon"><use href="#i-video"></use></svg>Video</button>
+              </div>
+            </div>
+
+            <div class="option-stack" id="audioOptions">
+              <div class="field-row">
+                <div class="field">
+                  <label for="audioFormat">Formato de audio</label>
+                  <select id="audioFormat">
+                    <option value="mp3">MP3 (máxima compat.)</option>
+                    <option value="m4a">M4A / AAC</option>
+                    <option value="opus">OPUS</option>
+                    <option value="flac">FLAC</option>
+                    <option value="best">Original sin recodificar</option>
+                  </select>
+                </div>
+                <div class="field" id="qualityField">
+                  <label for="audioQuality">Calidad</label>
+                  <select id="audioQuality"></select>
+                </div>
+              </div>
+              <div class="field-row" id="sampleRateRow">
+                <div class="field">
+                  <label for="sampleRate">Frecuencia</label>
+                  <select id="sampleRate">
+                    <option value="44100">44,1 kHz</option>
+                    <option value="48000">48 kHz</option>
+                    <option value="auto">Automática</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="channels">Canales</label>
+                  <select id="channels">
+                    <option value="2">Estéreo</option>
+                    <option value="1">Mono</option>
+                    <option value="auto">Automático</option>
+                  </select>
+                </div>
+              </div>
+              <p class="field-note" id="formatNote"></p>
+            </div>
+
+            <div class="option-stack" id="videoOptions" hidden>
+              <div class="field-row">
+                <div class="field">
+                  <label for="videoContainer">Contenedor</label>
+                  <select id="videoContainer">
+                    <option value="avi">AVI (Xvid + MP3)</option>
+                    <option value="mp4">MP4 (H.264/AAC)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="videoQuality">Calidad de imagen</label>
+                  <select id="videoQuality">
+                    <option value="2">Muy alta</option>
+                    <option value="4">Alta</option>
+                    <option value="6">Equilibrada</option>
+                    <option value="8">Compacta</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="maxHeight">Resolución máxima</label>
+                  <select id="maxHeight">
+                    <option value="240">240p</option>
+                    <option value="360">360p</option>
+                    <option value="480">480p</option>
+                    <option value="720" selected>720p</option>
+                    <option value="1080">1080p</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="maxFps">FPS máximos</label>
+                  <select id="maxFps">
+                    <option value="auto">Conservar origen</option>
+                    <option value="24">24</option>
+                    <option value="25">25</option>
+                    <option value="30">30</option>
+                    <option value="60">60</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field" id="videoAudioBitrateField">
+                  <label for="videoAudioBitrate">Audio AVI</label>
+                  <select id="videoAudioBitrate">
+                    <option value="128k">MP3 128 kbps</option>
+                    <option value="192k" selected>MP3 192 kbps</option>
+                    <option value="256k">MP3 256 kbps</option>
+                  </select>
+                </div>
+                <div class="field"></div>
+              </div>
+              <label class="switch-row" id="keepOriginalRow">
+                <input type="checkbox" id="keepOriginalToggle">
+                <span class="switch" aria-hidden="true"></span>
+                <span>Conservar también el MP4 original</span>
+              </label>
+              <label class="switch-row" id="alsoMp3Row">
+                <input type="checkbox" id="alsoMp3Toggle">
+                <span class="switch" aria-hidden="true"></span>
+                <span>Generar también el MP3</span>
+              </label>
+              <label class="switch-row" id="allowTranscodeRow" hidden>
+                <input type="checkbox" id="allowTranscodeToggle">
+                <span class="switch" aria-hidden="true"></span>
+                <span>Permitir recodificar a MP4 si la fuente no es H.264/AAC</span>
+              </label>
+              <p class="field-note" id="videoNote">AVI recodifica el video: tarda más y puede perder calidad. Es la opción más compatible con el estéreo.</p>
+            </div>
+          </section>
+
+          <section class="config-section">
+            <div class="section-title">
+              <h3>Destino</h3>
+              <button class="icon-button tiny" id="refreshStorageBtn" type="button" aria-label="Actualizar unidades" title="Actualizar unidades y espacio">
+                <svg class="icon"><use href="#i-refresh"></use></svg>
+              </button>
+            </div>
+            <div class="field">
+              <label for="storageSelect">Unidad o carpeta</label>
+              <select id="storageSelect"></select>
+            </div>
+            <div class="destination-row">
+              <div class="field grow">
+                <label for="destinationInput">Ruta de destino</label>
+                <input id="destinationInput" type="text" autocomplete="off" spellcheck="false" placeholder="~/Music">
+              </div>
+              <button class="icon-button bordered" id="browseBtn" type="button" aria-label="Explorar carpetas" title="Explorar carpetas">
+                <svg class="icon"><use href="#i-folder"></use></svg>
+              </button>
+            </div>
+            <div class="storage-meter" id="storageMeter">
+              <div class="storage-meter-head">
+                <span id="storageLabel">Comprobando…</span>
+                <span id="storageFree"></span>
+              </div>
+              <div class="meter"><span id="storageBarFill"></span></div>
+              <p class="storage-warning" id="storageFatWarning" hidden>FAT32: máximo 4 GiB por archivo.</p>
+            </div>
+          </section>
+          <section class="config-section">
+            <div class="section-title"><h3>Metadatos y organización</h3></div>
+            <label class="switch-row">
+              <input type="checkbox" id="coverToggle" checked>
+              <span class="switch" aria-hidden="true"></span>
+              <span>Incrustar carátula JPEG ≤500 px</span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="enrichToggle">
+              <span class="switch" aria-hidden="true"></span>
+              <span>Completar con MusicBrainz</span>
+            </label>
+            <p class="field-note">MusicBrainz es opcional: añade álbum, año, pista y género si hay una coincidencia fiable. Puede tardar unos segundos por canción.</p>
+            <div class="field-row">
+              <div class="field">
+                <label for="organization">Organización</label>
+                <select id="organization">
+                  <option value="flat">Artista - Canción</option>
+                  <option value="artist">Carpeta por artista</option>
+                  <option value="artist_album">Artista / Álbum / Pista</option>
+                  <option value="playlist">Carpeta por playlist</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="duplicatePolicy">Si ya existe</label>
+                <select id="duplicatePolicy">
+                  <option value="skip">Omitir</option>
+                  <option value="rename">Crear nombre nuevo</option>
+                  <option value="replace">Reemplazar (confirmar)</option>
+                </select>
+              </div>
+            </div>
+            <label class="switch-row">
+              <input type="checkbox" id="asciiToggle">
+              <span class="switch" aria-hidden="true"></span>
+              <span>Nombres solo ASCII (FAT32/Windows)</span>
+            </label>
+          </section>
+
+        </div>
+
+        <footer class="config-footer">
+          <div class="download-summary">
+            <span id="downloadEstimate">0 canciones seleccionadas</span>
+            <span class="summary-space" aria-hidden="true"></span>
+            <strong id="downloadSize">—</strong>
+          </div>
+          <button class="btn btn-primary btn-download" id="downloadBtn" type="button" disabled>
+            <svg class="icon"><use href="#i-download"></use></svg>
+            <span id="downloadBtnLabel">Descargar</span>
+          </button>
+          <p class="download-hint" id="downloadHint">Analiza una playlist para comenzar.</p>
+        </footer>
+      </aside>
+    </div>
+
+    <section class="panel job-panel" id="jobPanel" hidden aria-labelledby="jobTitle">
+      <header class="panel-head job-head">
+        <div class="job-heading">
+          <p class="eyebrow">Trabajo actual</p>
+          <h2 id="jobTitle">Preparando…</h2>
+          <p class="job-subtitle" id="jobSubtitle"></p>
+        </div>
+        <div class="job-actions">
+          <button class="btn btn-ghost btn-small" id="openFolderBtn" type="button" hidden>
+            <svg class="icon"><use href="#i-folder"></use></svg> Abrir carpeta
+          </button>
+          <button class="btn btn-ghost btn-small" id="exportSummaryBtn" type="button" hidden>
+            <svg class="icon"><use href="#i-copy"></use></svg> Exportar resumen
+          </button>
+          <button class="btn btn-danger btn-small" id="cancelJobBtn" type="button" hidden>
+            <svg class="icon"><use href="#i-x"></use></svg> Cancelar
+          </button>
+          <button class="btn btn-ghost btn-small" id="retryFailedBtn" type="button" hidden>
+            <svg class="icon"><use href="#i-retry"></use></svg> Reintentar fallidas
+          </button>
+        </div>
+      </header>
+
+      <div class="job-overview">
+        <div class="progress-main">
+          <div class="progress-topline">
+            <span class="job-status" id="jobStatus">En cola</span>
+            <span class="job-percent" id="jobPercent">0%</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-labelledby="jobTitle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="jobProgressTrack" title="Progreso aproximado del flujo de trabajo">
+            <span id="jobProgressBar"></span>
+          </div>
+          <div class="progress-meta">
+            <span id="jobCurrent">Esperando turno…</span>
+            <span id="jobCounts"></span>
+            <span id="jobTiming"></span>
+          </div>
+        </div>
+        <div class="job-stats">
+          <div><span class="stat-label">Velocidad</span><strong id="jobSpeed">—</strong></div>
+          <div><span class="stat-label">ETA</span><strong id="jobEta">—</strong></div>
+          <div><span class="stat-label">Transcurrido</span><strong id="jobElapsed">0:00</strong></div>
+        </div>
+      </div>
+
+      <ol class="job-item-list" id="jobItemList"></ol>
+
+      <div class="job-summary" id="jobSummary" hidden>
+        <div class="summary-block">
+          <h3 id="summaryTitle">Resumen</h3>
+          <p id="summaryCounts"></p>
+          <p class="summary-path" id="summaryPath"></p>
+        </div>
+        <div class="summary-files" id="summaryFiles"></div>
+      </div>
+    </section>
+
+    <section class="panel log-panel" id="logPanel" hidden aria-labelledby="logTitle">
+      <header class="log-head">
+        <button class="log-toggle" id="logToggle" type="button" aria-expanded="true" aria-controls="logBody">
+          <svg class="icon chevron" id="logChevron"><use href="#i-chevron-down"></use></svg>
+          <span class="log-title" id="logTitle">Registro de actividad</span>
+          <span class="log-counter" id="logCounter">0</span>
+        </button>
+        <div class="log-actions">
+          <div class="log-filters" id="logFilters" role="group" aria-label="Filtrar registro">
+            <button class="chip mini is-active" type="button" data-level="ALL">Todo</button>
+            <button class="chip mini" type="button" data-level="INFO">Info</button>
+            <button class="chip mini" type="button" data-level="WARNING">Avisos</button>
+            <button class="chip mini" type="button" data-level="ERROR">Errores</button>
+            <button class="chip mini" type="button" data-level="DEBUG">Debug</button>
+          </div>
+          <label class="autoscroll-control" title="Desplazar automáticamente al final">
+            <input type="checkbox" id="logAutoscroll" checked>
+            <span>Auto</span>
+          </label>
+          <button class="icon-button tiny" id="copyLogsBtn" type="button" aria-label="Copiar registro" title="Copiar registro">
+            <svg class="icon"><use href="#i-copy"></use></svg>
+          </button>
+          <button class="icon-button tiny" id="exportLogsBtn" type="button" aria-label="Exportar registro" title="Exportar registro">
+            <svg class="icon"><use href="#i-download"></use></svg>
+          </button>
+        </div>
+      </header>
+      <div class="log-body" id="logBody">
+        <div class="log-empty" id="logEmpty">La actividad de la descarga aparecerá aquí.</div>
+        <ol class="log-list" id="logList" aria-live="polite"></ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <span>YTMusic Web <span id="appVersion"></span> · Uso local, sin telemetría.</span>
+    <span class="footer-note">MP3 320 no recupera la calidad perdida de YouTube; se usa por compatibilidad. Prueba un AVI en tu estéreo antes de convertir playlists completas.</span>
+  </footer>
+
+  <div class="toast-stack" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <dialog class="dialog" id="browserDialog" aria-labelledby="browserTitle">
+    <div class="dialog-head">
+      <div>
+        <p class="eyebrow">Destino</p>
+        <h2 id="browserTitle">Elegir carpeta</h2>
+      </div>
+      <button class="icon-button" id="browserCloseBtn" type="button" aria-label="Cerrar">
+        <svg class="icon"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="browser-roots" id="browseRoots"></div>
+    <div class="browser-toolbar">
+      <button class="icon-button bordered" id="browseUpBtn" type="button" aria-label="Subir un nivel" title="Subir">
+        <svg class="icon"><use href="#i-arrow-up"></use></svg>
+      </button>
+      <nav class="breadcrumbs" id="breadcrumbs" aria-label="Ruta"></nav>
+    </div>
+    <div class="browser-path" id="browsePath"></div>
+    <div class="browser-body">
+      <div class="browser-loading" id="browseLoading" hidden><span class="spinner"></span> Leyendo carpeta…</div>
+      <div class="browser-error" id="browseError" hidden></div>
+      <ul class="browser-list" id="browseList"></ul>
+    </div>
+    <div class="new-folder-row">
+      <input id="newFolderName" type="text" maxlength="120" placeholder="Nueva carpeta" aria-label="Nombre de la nueva carpeta">
+      <button class="btn btn-ghost btn-small" id="createFolderBtn" type="button">
+        <svg class="icon"><use href="#i-plus"></use></svg> Crear
+      </button>
+      <span class="browser-storage" id="browseStorage"></span>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" id="browseCancelBtn" type="button">Cancelar</button>
+      <button class="btn btn-primary" id="browseSelectBtn" type="button">
+        <svg class="icon"><use href="#i-check"></use></svg> Usar esta carpeta
+      </button>
+    </div>
+  </dialog>
+
+  <dialog class="dialog dialog-small" id="confirmDialog" aria-labelledby="confirmTitle">
+    <div class="dialog-head">
+      <h2 id="confirmTitle">Confirmar</h2>
+    </div>
+    <p class="confirm-message" id="confirmMessage"></p>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" id="confirmCancel" type="button">Cancelar</button>
+      <button class="btn btn-danger" id="confirmAccept" type="button">Continuar</button>
+    </div>
+  </dialog>
+
+  <template id="trackRowTemplate">
+    <li class="track-row" role="option" tabindex="-1" aria-selected="true">
+      <span class="track-checkbox" aria-hidden="true">
+        <span class="checkbox-box"><svg class="icon"><use href="#i-check"></use></svg></span>
+      </span>
+      <span class="track-thumb">
+        <img alt="" loading="lazy" decoding="async">
+        <span class="thumb-fallback"><svg class="icon"><use href="#i-music"></use></svg></span>
+        <span class="thumb-duration"></span>
+      </span>
+      <span class="track-copy">
+        <span class="track-title"></span>
+        <span class="track-subtitle"></span>
+      </span>
+      <span class="track-state"></span>
+    </li>
+  </template>
+
+  <template id="jobRowTemplate">
+    <li class="job-item">
+      <span class="job-thumb">
+        <img alt="" loading="lazy" decoding="async">
+        <span class="thumb-fallback"><svg class="icon"><use href="#i-music"></use></svg></span>
+      </span>
+      <span class="job-item-copy">
+        <span class="job-item-top">
+          <span class="job-item-title"></span>
+          <span class="job-item-status"></span>
+        </span>
+        <span class="job-item-stage"></span>
+        <span class="mini-progress"><span></span></span>
+        <span class="job-item-error" hidden></span>
+      </span>
+      <span class="job-item-meta">
+        <span class="job-item-percent"></span>
+        <span class="job-item-speed"></span>
+      </span>
+    </li>
+  </template>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

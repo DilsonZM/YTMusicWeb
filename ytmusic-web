@@ -1,0 +1,6 @@
+#!/bin/sh
+# Lanzador de YTMusic Web. No depende de una ruta absoluta de desarrollo.
+set -eu
+SELF=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
+exec python3 "$SCRIPT_DIR/ytmusic_web.py" "$@"
