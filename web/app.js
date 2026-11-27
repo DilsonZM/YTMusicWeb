@@ -1,4 +1,4 @@
-/* YTMusic Web — interfaz vanilla, sin dependencias. */
+/* YTMusic Web 1.1.0 — interfaz local, vanilla JS. */
 (() => {
   "use strict";
 
@@ -6,12 +6,44 @@
   const APP_VERSION = (document.querySelector('meta[name="ytmw-version"]') || {}).content || "";
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
-
   const TRACK_TEMPLATE = $("#trackRowTemplate");
-  const JOB_TEMPLATE = $("#jobRowTemplate");
+
+  const DENSITY_KEY = "ytmw.density";
+  const SORT_KEY = "ytmw.sort";
+  const FOLLOW_KEY = "ytmw.followCurrent";
+  const ADVANCED_KEY = "ytmw.advancedOpen";
+
+  const DENO_WARNING = "Deno no instalado: algunas calidades pueden faltar. La descarga continúa.";
+  const ACTIVE_JOB_STATUSES = ["queued", "running", "cancelling"];
+  const TERMINAL_JOB_STATUSES = ["completed", "completed_with_errors", "cancelled", "failed"];
+  const STATUS_META = {
+    pending: { label: "Pendiente", icon: "clock", group: "pending" },
+    inspecting: { label: "Preparando", icon: "search", group: "processing" },
+    downloading: { label: "Descargando", icon: "download", group: "processing" },
+    converting: { label: "Convirtiendo", icon: "wand", group: "processing" },
+    enriching: { label: "Enriqueciendo", icon: "database", group: "processing" },
+    tagging: { label: "Etiquetando", icon: "check", group: "processing" },
+    validating: { label: "Validando", icon: "check-circle", group: "processing" },
+    saving: { label: "Guardando", icon: "download", group: "processing" },
+    completed: { label: "Completada", icon: "check-circle", group: "completed" },
+    skipped: { label: "Omitida", icon: "info", group: "skipped" },
+    failed: { label: "Error", icon: "alert", group: "failed" },
+    cancelled: { label: "Cancelada", icon: "x", group: "cancelled" },
+    unselected: { label: "No seleccionada", icon: "x", group: "unselected" },
+  };
+  const STAGE_LABELS = {
+    download: "Descargando",
+    inspect: "Preparando",
+    enrich: "Enriqueciendo metadatos",
+    convert: "Convirtiendo",
+    tag: "Etiquetando",
+    validate: "Validando",
+    save: "Guardando",
+    done: "Completada",
+  };
+  const GROUP_ORDER = { processing: 0, pending: 1, failed: 2, completed: 3, skipped: 4, cancelled: 5, unselected: 6 };
 
   const state = {
-    engineReady: false,
     health: null,
     env: null,
     settings: null,
@@ -22,51 +54,46 @@
     rowById: new Map(),
     focusedKey: null,
     filter: "",
+    filterTimer: null,
+    sort: localStorage.getItem(SORT_KEY) || "original",
+    statusFilter: "all",
+    density: localStorage.getItem(DENSITY_KEY) || (window.innerWidth > 720 ? "compact" : "normal"),
+    followCurrent: localStorage.getItem(FOLLOW_KEY) === "1",
+    manualScrollAt: 0,
+    lastFollowedItemId: null,
     inspectId: null,
-    inspectTimer: null,
     inspecting: false,
-    destination: { path: "", valid: false, info: null },
+    inspectTimer: null,
+    inspectionWarnings: [],
     job: null,
     jobId: null,
     jobTimer: null,
     jobAbort: null,
-    jobRows: new Map(),
     lastJobStatus: null,
+    previousJobItems: new Map(),
+    jobWarnings: [],
     logs: [],
     logCursor: 0,
     logLevel: "ALL",
+    logOpen: false,
+    destination: { path: "", valid: false, info: null },
     destinationSeq: 0,
     destinationTimer: null,
-    settingsSaveTimer: null,
-    browse: { path: null, parent: null, busy: false, data: null },
-    themeMode: "system",
-    replaceConfirmed: false,
+    themeMode: "dark",
+    engineReady: false,
+    browse: { path: null, parent: null, data: null, roots: [] },
   };
 
-  class ApiError extends Error {
-    constructor(status, code, message, details = null) {
-      super(message);
-      this.status = status;
-      this.code = code;
-      this.details = details;
-    }
-  }
-
-  // ---------------------------------------------------------------- utilities
+  // --------------------------------------------------------------- utilities
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-  function text(node, value) {
-    if (node) node.textContent = value == null ? "" : String(value);
-  }
-
-  function make(tag, className, content) {
+  const text = (node, value) => { if (node) node.textContent = value == null ? "" : String(value); };
+  const make = (tag, className = "", content) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
-    if (content != null) node.textContent = content;
+    if (content != null) node.textContent = String(content);
     return node;
-  }
-
+  };
   function icon(name, className = "icon") {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", className);
@@ -76,11 +103,7 @@
     svg.appendChild(use);
     return svg;
   }
-
-  function deepClone(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
-
+  const deepClone = (value) => JSON.parse(JSON.stringify(value));
   function normalizeSearch(value) {
     return String(value || "")
       .normalize("NFKD")
@@ -89,7 +112,6 @@
       .replace(/\s+/g, " ")
       .trim();
   }
-
   function formatDuration(seconds) {
     if (seconds == null || !Number.isFinite(Number(seconds))) return "—";
     let total = Math.max(0, Math.round(Number(seconds)));
@@ -97,39 +119,29 @@
     total -= h * 3600;
     const m = Math.floor(total / 60);
     const s = total % 60;
-    if (h) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-    return `${m}:${String(s).padStart(2, "0")}`;
+    return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
   }
-
   function formatDurationLong(seconds) {
     if (seconds == null || !Number.isFinite(Number(seconds))) return "duración desconocida";
     const total = Math.max(0, Math.round(Number(seconds)));
     if (total === 0) return "0 min";
     const h = Math.floor(total / 3600);
     const m = Math.round((total % 3600) / 60);
-    if (h) return `${h} h ${m} min`;
-    return `${Math.max(1, m)} min`;
+    return h ? `${h} h ${m} min` : `${Math.max(1, m)} min`;
   }
-
   function formatBytes(value, decimals = 1) {
     if (value == null || !Number.isFinite(Number(value))) return "—";
     let size = Math.max(0, Number(value));
     const units = ["B", "KB", "MB", "GB", "TB"];
     for (let index = 0; index < units.length; index += 1) {
       if (size < 1024 || index === units.length - 1) {
-        if (index === 0) return `${Math.round(size)} B`;
-        return `${size.toFixed(decimals)} ${units[index]}`;
+        return index === 0 ? `${Math.round(size)} B` : `${size.toFixed(decimals)} ${units[index]}`;
       }
       size /= 1024;
     }
     return "—";
   }
-
-  function formatSpeed(bytesPerSecond) {
-    if (!Number.isFinite(Number(bytesPerSecond)) || Number(bytesPerSecond) <= 0) return "—";
-    return `${formatBytes(bytesPerSecond)}/s`;
-  }
-
+  const formatSpeed = (value) => Number(value) > 0 ? `${formatBytes(value)}/s` : "—";
   function formatEta(seconds) {
     if (!Number.isFinite(Number(seconds)) || Number(seconds) < 0) return "—";
     const total = Math.round(Number(seconds));
@@ -140,76 +152,141 @@
     if (minutes < 60) return `${minutes} min ${String(secs).padStart(2, "0")} s`;
     return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
   }
-
   function elapsedClock(seconds) {
     const total = Math.max(0, Math.round(Number(seconds) || 0));
     const h = Math.floor(total / 3600);
     const m = Math.floor((total % 3600) / 60);
     const s = total % 60;
-    if (h) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-    return `${m}:${String(s).padStart(2, "0")}`;
+    return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
   }
-
   function logTime(iso) {
     const date = iso ? new Date(iso) : new Date();
     if (Number.isNaN(date.getTime())) return "--:--:--";
     return date.toLocaleTimeString("es-ES", { hour12: false });
   }
-
+  function sanitizeFolderName(value) {
+    let name = String(value || "").normalize("NFC")
+      .replace(/[\x00-\x1f\x7f<>:"/\\|?*]/g, "")
+      .replace(/\s+/g, " ").trim().replace(/[. ]+$/g, "");
+    if (!name) name = "Playlist";
+    if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(name.split(".")[0])) name = `_${name}`;
+    return name.slice(0, 80).replace(/[. ]+$/g, "") || "Playlist";
+  }
   function itemDurationSummary(items) {
     let known = 0;
     let unknown = 0;
     for (const item of items) {
       if (item.duration == null) unknown += 1;
-      else known += Number(item.duration) || 0;
+      else known += Math.max(0, Number(item.duration) || 0);
     }
     return { known, unknown };
   }
 
-  const AUDIO_KBPS = {
-    "320k": 320, "256k": 256, "192k": 192, "128k": 128,
-  };
-  for (let level = 0; level <= 9; level += 1) {
-    AUDIO_KBPS[`vbr-${level}`] = Math.max(96, 250 - level * 18);
-  }
+  const AUDIO_KBPS = { "320k": 320, "256k": 256, "192k": 192, "128k": 128 };
+  for (let level = 0; level <= 9; level += 1) AUDIO_KBPS[`vbr-${level}`] = Math.max(96, 250 - level * 18);
   const VIDEO_KBPS = { 240: 450, 360: 800, 480: 1400, 720: 2500, 1080: 4500 };
-
   function audioEstimateKbps(audio) {
     if (!audio) return 192;
     if (audio.format === "flac") return 900;
-    if (audio.format === "opus") return 160;
-    if (audio.format === "best") return 160;
+    if (audio.format === "opus" || audio.format === "best") return 160;
     return AUDIO_KBPS[audio.quality] || 320;
   }
-
   function estimateItemBytes(item, settings) {
     const duration = Number(item.duration);
     if (!Number.isFinite(duration) || duration <= 0) return null;
-    if (settings.mode === "audio") {
-      return (duration * audioEstimateKbps(settings.audio) * 1000 / 8) * 1.05;
-    }
+    if (settings.mode === "audio") return (duration * audioEstimateKbps(settings.audio) * 1000 / 8) * 1.05;
     const height = Number(settings.video.max_height) || 720;
     let kbps = (VIDEO_KBPS[height] || 2500) + 192;
     if (settings.video.also_mp3) kbps += audioEstimateKbps(settings.audio);
-    if (settings.video.keep_original && settings.video.container === "avi") {
-      kbps += (VIDEO_KBPS[height] || 2500) * 0.9 + 160;
-    }
+    if (settings.video.container === "avi" && settings.video.keep_original) kbps += (VIDEO_KBPS[height] || 2500) * 0.9 + 160;
     return (duration * kbps * 1000 / 8) * 1.10;
   }
-
   function estimateSelected() {
     let bytes = 0;
     let unknown = 0;
-    const selectedItems = state.items.filter((item) => state.selected.has(item.key));
-    for (const item of selectedItems) {
-      const estimate = estimateItemBytes(item, state.settings);
-      if (estimate == null) unknown += 1;
-      else bytes += estimate;
+    const items = state.items.filter((item) => state.selected.has(item.key));
+    for (const item of items) {
+      const value = estimateItemBytes(item, state.settings);
+      if (value == null) unknown += 1;
+      else bytes += value;
     }
-    return { bytes, unknown, items: selectedItems };
+    return { bytes, unknown, items };
+  }
+  function itemJobView(item) {
+    return item.jobItem || (state.job ? item.previousJobItem : null);
+  }
+  function hasJob() {
+    return Boolean(state.jobId || state.job);
+  }
+  function activeJob() {
+    return Boolean(state.job && ACTIVE_JOB_STATUSES.includes(state.job.status));
+  }
+  function terminalJob() {
+    return Boolean(state.job && TERMINAL_JOB_STATUSES.includes(state.job.status));
+  }
+  function isGenericWarning(message) {
+    return /javascript runtime|deno|n_s challenge|n challenge|formatos? disponibles|remote components|EJS/i.test(String(message || ""));
+  }
+  function friendlyWarning(message) {
+    const value = String(message || "").trim();
+    if (!value) return "";
+    if (isGenericWarning(value)) return DENO_WARNING;
+    if (/read timed out|timed out|connection (reset|refused)|temporary failure|retrying \(\d+\/\d+\)/i.test(value)) {
+      return "Red lenta o inestable: yt-dlp reintentó la descarga automáticamente.";
+    }
+    if (/unknown codec/i.test(value)) {
+      // Aviso técnico sobre códecs no seleccionados; la validación FFprobe decide.
+      return "";
+    }
+    return value.replace(/^WARNING:\s*/i, "").trim();
+  }
+  function statusMeta(status) {
+    return STATUS_META[status] || STATUS_META.pending;
+  }
+  function itemWarningsSpecific(item) {
+    return [...new Set((item && item.warnings || []).map(friendlyWarning).filter((warning) => warning && !isGenericWarning(warning)))];
+  }
+  function itemGroup(item) {
+    if (!state.job) return null;
+    if (!item.jobItem) return item.previousJobItem ? statusMeta(item.previousJobItem.status).group : "unselected";
+    return statusMeta(item.jobItem.status).group;
+  }
+  function describeOutputKind(kind) {
+    return { audio: "MP3", mp3: "MP3", avi: "AVI", mp4: "MP4", original: "MP4" }[kind] || String(kind || "").toUpperCase();
+  }
+  function describeOutputs(outputs) {
+    if (!outputs || !outputs.length) return "";
+    const parts = outputs.map((output) => {
+      const kind = describeOutputKind(output.kind || output.format);
+      const details = (output.validation && output.validation.details) || {};
+      if (details.width && details.height) return `${kind} ${details.width}×${details.height}`;
+      if (details.bitrate_kbps) return `${kind} ${Math.round(details.bitrate_kbps)} kbps`;
+      return kind;
+    });
+    return [...new Set(parts)].join(" · ");
+  }
+  function describeFile(file) {
+    const details = file.details || {};
+    const pieces = [];
+    if (file.kind) pieces.push(file.kind === "original" ? "MP4 original" : describeOutputKind(file.kind));
+    if (details.width && details.height) pieces.push(`${details.width}×${details.height}`);
+    if (details.bitrate_kbps) pieces.push(`${Math.round(details.bitrate_kbps)} kbps`);
+    if (details.sample_rate) pieces.push(`${(Number(details.sample_rate) / 1000).toFixed(1)} kHz`);
+    if (file.cover_embedded) pieces.push("carátula");
+    pieces.push(formatBytes(file.size));
+    return pieces.join(" · ");
   }
 
-  // ---------------------------------------------------------------- api
+  // ------------------------------------------------------------------- api
+
+  class ApiError extends Error {
+    constructor(status, code, message, details = null) {
+      super(message);
+      this.status = status;
+      this.code = code;
+      this.details = details;
+    }
+  }
 
   async function api(path, options = {}) {
     const { method = "GET", body, signal } = options;
@@ -227,19 +304,10 @@
       throw new ApiError(0, "NETWORK_ERROR", "No se pudo conectar con el servidor local. ¿Sigue en marcha?");
     }
     let payload = null;
-    try {
-      payload = await response.json();
-    } catch (error) {
-      payload = null;
-    }
+    try { payload = await response.json(); } catch (error) { payload = null; }
     if (!response.ok || !payload || payload.success === false) {
-      const error = (payload && payload.error) || {};
-      throw new ApiError(
-        response.status,
-        error.code || "HTTP_ERROR",
-        error.message || `Error HTTP ${response.status}`,
-        error.details || null,
-      );
+      const detail = (payload && payload.error) || {};
+      throw new ApiError(response.status, detail.code || "HTTP_ERROR", detail.message || `Error HTTP ${response.status}`, detail.details || null);
     }
     return payload.data;
   }
@@ -249,9 +317,9 @@
   function toast(message, type = "info", title = "") {
     const stack = $("#toasts");
     if (!stack) return;
-    while (stack.children.length >= 4) stack.firstElementChild.remove();
+    while (stack.children.length >= 3) stack.firstElementChild.remove();
     const node = make("div", `toast ${type}`);
-    node.appendChild(icon(type === "success" ? "check-circle" : type === "error" ? "alert" : type === "warning" ? "alert" : "info"));
+    node.appendChild(icon(type === "success" ? "check-circle" : type === "error" || type === "warning" ? "alert" : "info"));
     const copy = make("div");
     if (title) copy.appendChild(make("strong", "", title));
     copy.appendChild(make("p", "", message));
@@ -262,18 +330,15 @@
     close.addEventListener("click", () => node.remove());
     node.appendChild(close);
     stack.appendChild(node);
-    window.setTimeout(() => node.remove(), type === "error" ? 9000 : 5500);
+    window.setTimeout(() => node.remove(), type === "error" ? 8500 : 5000);
   }
 
   // ---------------------------------------------------------------- theme
 
   const themeQuery = window.matchMedia("(prefers-color-scheme: light)");
   function applyTheme() {
-    const resolved = state.themeMode === "system"
-      ? (themeQuery.matches ? "light" : "dark")
-      : state.themeMode;
+    const resolved = state.themeMode === "system" ? (themeQuery.matches ? "light" : "dark") : state.themeMode;
     document.documentElement.dataset.theme = resolved;
-    const toggle = $("#themeToggle");
     const themeIcon = $("#themeIcon");
     if (themeIcon) {
       themeIcon.replaceChildren();
@@ -281,20 +346,19 @@
       use.setAttribute("href", state.themeMode === "system" ? "#i-monitor" : state.themeMode === "dark" ? "#i-moon" : "#i-sun");
       themeIcon.appendChild(use);
     }
+    const toggle = $("#themeToggle");
     if (toggle) {
       toggle.title = state.themeMode === "system" ? "Tema: según el sistema" : state.themeMode === "dark" ? "Tema: oscuro" : "Tema: claro";
       toggle.setAttribute("aria-label", toggle.title);
     }
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", resolved === "light" ? "#f3f4f8" : "#090b10");
+    if (meta) meta.setAttribute("content", resolved === "light" ? "#f2f4f8" : "#090b10");
   }
-
   function initTheme() {
     const stored = localStorage.getItem("ytmw.theme");
     state.themeMode = ["system", "dark", "light"].includes(stored) ? stored : "dark";
     applyTheme();
   }
-
   function cycleTheme() {
     const order = ["system", "dark", "light"];
     state.themeMode = order[(order.indexOf(state.themeMode) + 1) % order.length];
@@ -303,12 +367,9 @@
     applyTheme();
     savePreferences({ theme: state.themeMode }, true);
   }
+  themeQuery.addEventListener("change", () => { if (state.themeMode === "system") applyTheme(); });
 
-  themeQuery.addEventListener("change", () => {
-    if (state.themeMode === "system") applyTheme();
-  });
-
-  // ---------------------------------------------------------------- confirm
+  // --------------------------------------------------------------- confirm
 
   let confirmResolve = null;
   function confirmAction({ title, message, accept = "Continuar", danger = true }) {
@@ -324,7 +385,6 @@
       if (!dialog.open) dialog.showModal();
     });
   }
-
   function settleConfirm(value) {
     if (confirmResolve) {
       const resolve = confirmResolve;
@@ -335,61 +395,63 @@
     if (dialog && dialog.open) dialog.close();
   }
 
-  // ---------------------------------------------------------------- settings
+  // --------------------------------------------------------------- settings
 
   function profileById(id) {
     return state.profiles.find((profile) => profile.id === id) || null;
   }
-
-  function markCustomProfile() {
-    if (!state.settings) return;
-    if (state.settings.profile !== "custom") state.settings.profile = "custom";
-    renderProfileSelection();
-  }
-
-  function renderProfiles() {
-    const grid = $("#profileGrid");
-    grid.replaceChildren();
+  function renderProfileOptions() {
+    const select = $("#profileSelect");
+    if (!select) return;
+    select.replaceChildren();
     for (const profile of state.profiles) {
-      const button = make("button", "profile-card");
-      button.type = "button";
-      button.dataset.profile = profile.id;
-      button.title = profile.description;
-      button.appendChild(make("span", "", profile.name));
-      button.appendChild(make("small", "", profile.badge || ""));
-      button.addEventListener("click", () => applyProfile(profile.id));
-      grid.appendChild(button);
+      const option = make("option", "", profile.name);
+      option.value = profile.id;
+      option.title = profile.description || "";
+      select.appendChild(option);
+    }
+    if (!state.profiles.some((profile) => profile.id === "custom")) {
+      const option = make("option", "", "Personalizado");
+      option.value = "custom";
+      select.appendChild(option);
     }
     renderProfileSelection();
   }
-
   function renderProfileSelection() {
-    const current = state.settings ? state.settings.profile : "car_audio";
-    $$("#profileGrid .profile-card").forEach((button) => {
-      button.classList.toggle("is-active", button.dataset.profile === current);
-    });
+    if (!state.settings) return;
+    const current = state.settings.profile || "custom";
     const profile = profileById(current);
-    text($("#profileBadge"), current === "custom" ? "Personalizado" : (profile ? (profile.badge || profile.name) : "Personalizado"));
+    const select = $("#profileSelect");
+    if (select && [...select.options].some((option) => option.value === current)) select.value = current;
+    text($("#profileBadge"), current === "custom" ? "Personalizado" : (profile ? profile.name : "Personalizado"));
+    text($("#profileTag"), current === "custom" ? "Manual" : (profile ? (profile.badge || "Perfil") : "Manual"));
+    text($("#profileDescription"), current === "custom" ? "Ajustes manuales de formato, calidad, metadatos y destino." : (profile ? profile.description : "Configura los parámetros de salida."));
   }
-
+  function markCustomProfile() {
+    if (!state.settings) return;
+    state.settings.profile = "custom";
+    renderProfileSelection();
+  }
   function applyProfile(id) {
     const profile = profileById(id);
     if (!profile) return;
-    state.settings.profile = id;
+    const directory = state.settings.output.directory;
+    const ascii = state.settings.output.ascii_names;
     if (profile.config) {
       const config = deepClone(profile.config);
       config.output = config.output || {};
-      config.output.directory = state.settings.output.directory;
-      config.output.ascii_names = state.settings.output.ascii_names;
+      config.output.directory = directory;
+      config.output.ascii_names = ascii;
       config.theme = state.settings.theme;
       state.settings = { ...state.settings, ...config, profile: id };
+    } else {
+      state.settings.profile = id;
     }
     applySettingsToUI();
     updateSummary();
     updateDownloadButton();
     savePreferences(settingsPayload(), true);
   }
-
   function settingsPayload() {
     return {
       theme: state.settings.theme,
@@ -402,21 +464,18 @@
       inspection: state.settings.inspection,
     };
   }
-
   async function savePreferences(patch = null, silent = false) {
     if (!state.settings) return;
-    window.clearTimeout(state.settingsSaveTimer);
-    const payload = patch || settingsPayload();
     try {
-      await api("/api/settings", { method: "PUT", body: payload });
+      await api("/api/settings", { method: "PUT", body: patch || settingsPayload() });
       if (!silent) toast("Preferencias guardadas.", "success");
     } catch (error) {
       if (!silent) toast(error.message, "warning", "No se guardaron las preferencias");
     }
   }
-
   function applySettingsToUI() {
     const settings = state.settings;
+    $("#profileSelect").value = settings.profile;
     $("#audioFormat").value = settings.audio.format;
     $("#sampleRate").value = String(settings.audio.sample_rate);
     $("#channels").value = String(settings.audio.channels);
@@ -431,22 +490,30 @@
     $("#alsoMp3Toggle").checked = Boolean(settings.video.also_mp3);
     $("#allowTranscodeToggle").checked = Boolean(settings.video.allow_transcode);
     $("#organization").value = settings.output.organization;
+    state.previousOrganization = settings.output.organization === "playlist" ? (state.previousOrganization || "flat") : settings.output.organization;
+    $("#playlistFolderToggle").checked = settings.output.organization === "playlist";
     $("#asciiToggle").checked = Boolean(settings.output.ascii_names);
     $("#duplicatePolicy").value = settings.duplicates.policy;
     $("#destinationInput").value = settings.output.directory || "";
     setMode(settings.mode, false);
+    populateQualitySelects();
     updateFormatControls();
     renderProfileSelection();
     refreshStorageSelect();
+    updateFinalPathPreview();
+    updateSummary();
+    updateDownloadButton();
   }
-
   function syncSettingsFromUI(markCustom = true) {
     if (!state.settings) return;
     const settings = state.settings;
-    settings.mode = $("#modeControl .is-active")?.dataset.mode || "audio";
+    const mode = $("#modeControl .is-active")?.dataset.mode || "audio";
+    const fmt = $("#audioFormat").value;
+    const audioQuality = mode === "video" ? ($("#mp3Quality").value || "320k") : ($("#audioQuality").value || "320k");
+    settings.mode = mode;
     settings.audio = {
-      format: $("#audioFormat").value,
-      quality: $("#audioQuality").value || "320k",
+      format: fmt,
+      quality: ["mp3", "m4a"].includes(fmt) ? audioQuality : "320k",
       sample_rate: $("#sampleRate").value === "auto" ? "auto" : Number($("#sampleRate").value),
       channels: $("#channels").value === "auto" ? "auto" : Number($("#channels").value),
       cover: $("#coverToggle").checked,
@@ -465,18 +532,16 @@
     settings.output = {
       ...settings.output,
       directory: $("#destinationInput").value.trim(),
-      organization: $("#organization").value,
+      organization: $("#playlistFolderToggle").checked ? "playlist" : $("#organization").value,
       ascii_names: $("#asciiToggle").checked,
     };
     settings.duplicates = { policy: $("#duplicatePolicy").value };
     if (markCustom) markCustomProfile();
+    updateFinalPathPreview();
   }
-
   function setMode(mode, sync = true) {
     if (state.settings) state.settings.mode = mode;
-    $$("#modeControl button").forEach((button) => {
-      button.classList.toggle("is-active", button.dataset.mode === mode);
-    });
+    $$("#modeControl button").forEach((button) => button.classList.toggle("is-active", button.dataset.mode === mode));
     $("#audioOptions").hidden = mode !== "audio";
     $("#videoOptions").hidden = mode !== "video";
     if (sync) {
@@ -486,65 +551,78 @@
       updateDownloadButton();
     }
   }
-
   function qualityOptionsFor(format) {
     if (format === "mp3") {
-      const values = [
-        ["320k", "CBR 320 kbps"], ["256k", "CBR 256 kbps"],
-        ["192k", "CBR 192 kbps"], ["128k", "CBR 128 kbps"],
-      ];
+      const values = [["320k", "CBR 320 kbps"], ["256k", "CBR 256 kbps"], ["192k", "CBR 192 kbps"], ["128k", "CBR 128 kbps"]];
       for (let level = 0; level <= 9; level += 1) values.push([`vbr-${level}`, `VBR ${level}${level === 0 ? " (mejor)" : ""}`]);
       return values;
     }
-    if (format === "m4a") {
-      return [["320k", "AAC 320 kbps"], ["256k", "AAC 256 kbps"], ["192k", "AAC 192 kbps"], ["128k", "AAC 128 kbps"]];
-    }
+    if (format === "m4a") return [["320k", "AAC 320 kbps"], ["256k", "AAC 256 kbps"], ["192k", "AAC 192 kbps"], ["128k", "AAC 128 kbps"]];
     return [];
   }
-
-  function updateFormatControls() {
-    const format = $("#audioFormat").value;
-    const qualitySelect = $("#audioQuality");
-    const options = qualityOptionsFor(format);
-    const previous = state.settings.audio.quality;
-    qualitySelect.replaceChildren();
+  function populateSelect(select, options, preferred) {
+    if (!select) return preferred;
+    const previous = preferred || select.value;
+    select.replaceChildren();
     for (const [value, label] of options) {
       const option = make("option", "", label);
       option.value = value;
-      qualitySelect.appendChild(option);
+      select.appendChild(option);
     }
-    if (options.length) {
-      const preferred = options.some(([value]) => value === previous) ? previous : "320k";
-      qualitySelect.value = preferred;
-      state.settings.audio.quality = preferred;
-      $("#qualityField").hidden = false;
-    } else {
-      $("#qualityField").hidden = true;
-      state.settings.audio.quality = "320k";
-    }
-    const hideSample = format === "best" || format === "opus";
-    $("#sampleRateRow").hidden = hideSample;
-    $("#audioQuality").disabled = !options.length;
+    const chosen = options.some(([value]) => value === previous) ? previous : options[0]?.[0] || "";
+    select.value = chosen;
+    return chosen;
+  }
+  function populateQualitySelects() {
+    const fmt = $("#audioFormat").value;
+    const quality = populateSelect($("#audioQuality"), qualityOptionsFor(fmt), state.settings.audio.quality);
+    if (["mp3", "m4a"].includes(fmt)) state.settings.audio.quality = quality;
+    const mp3Quality = populateSelect($("#mp3Quality"), qualityOptionsFor("mp3"), state.settings.audio.quality);
+    if (!["mp3", "m4a"].includes(fmt)) state.settings.audio.quality = mp3Quality;
+  }
+  function updateFormatControls() {
+    const mode = $("#modeControl .is-active")?.dataset.mode || "audio";
+    const format = $("#audioFormat").value;
+    const options = qualityOptionsFor(format);
+    $("#qualityField").hidden = !options.length;
+    const quality = populateSelect($("#audioQuality"), options, state.settings.audio.quality);
+    if (options.length) state.settings.audio.quality = quality;
+    const mp3Options = qualityOptionsFor("mp3");
+    const mp3Quality = populateSelect($("#mp3Quality"), mp3Options, state.settings.audio.quality);
+    if (!options.length && mode === "video") state.settings.audio.quality = mp3Quality;
+    $("#mp3QualityField").hidden = !(mode === "video" && $("#alsoMp3Toggle").checked);
+    $("#audioAdvanced").hidden = mode === "video" && !$("#alsoMp3Toggle").checked;
+    $("#videoAdvanced").hidden = mode !== "video";
+    const videoContainer = $("#videoContainer").value;
+    $("#keepOriginalRow").hidden = videoContainer !== "avi";
+    $("#allowTranscodeRow").hidden = videoContainer !== "mp4";
+    $("#videoAudioBitrateField").hidden = videoContainer !== "avi";
+    $("#sampleRateField").hidden = ["best", "opus"].includes(format);
+    $("#channelsField").hidden = format === "best";
     const notes = {
-      mp3: "MP3 CBR 320 kbps por compatibilidad con el estéreo. Convertir a 320 no recupera la calidad perdida de YouTube.",
-      m4a: "AAC directo en M4A. Buena compatibilidad en equipos modernos; la carátula se incrusta cuando el contenedor lo permite.",
-      opus: "Opus a 48 kHz. Muchos estéreos de auto no leen Opus; la carátula puede no incrustarse y se avisará al terminar.",
-      flac: "FLAC no añade fidelidad a una fuente de YouTube con pérdidas. Útil para archivo, no para el carro.",
-      best: "Conserva el códec original sin recodificar. La extensión final depende de lo que entregue YouTube y puede no ser compatible con el estéreo.",
+      mp3: "MP3 CBR 320 kbps por compatibilidad. No recupera la calidad perdida de YouTube.",
+      m4a: "AAC/M4A; la portada se incrusta cuando el contenedor lo permite.",
+      opus: "OPUS 48 kHz. Muchos estéreos no lo leen; la portada puede no incrustarse.",
+      flac: "FLAC no añade fidelidad a una fuente con pérdida; útil para archivo.",
+      best: "Conserva el códec original de YouTube sin recodificar; puede no ser compatible con el auto.",
     };
-    $("#formatNote").textContent = notes[format] || "";
-
-    const container = $("#videoContainer").value;
-    const isAvi = container === "avi";
-    $("#keepOriginalRow").hidden = !isAvi;
-    $("#allowTranscodeRow").hidden = isAvi;
-    $("#videoAudioBitrateField").hidden = !isAvi;
-    $("#videoNote").textContent = isAvi
-      ? "AVI recodifica el video: tarda más y puede perder calidad. Es la opción más compatible con el estéreo SoundStream."
-      : "MP4 se conserva sin recodificar cuando la fuente es H.264/AAC. Si no lo es, la descarga fallará salvo que autorices la recodificación.";
+    text($("#formatNote"), notes[format] || "");
+    text($("#videoNote"), videoContainer === "avi"
+      ? "AVI recodifica el video: tarda más y puede perder calidad. Es la opción más compatible con el estéreo."
+      : "MP4 se copia sin recodificar si la fuente es H.264/AAC. Si no, falla salvo que autorices la recodificación.");
+  }
+  function setPlaylistFolder(checked) {
+    if (checked) {
+      if ($("#organization").value !== "playlist") state.previousOrganization = $("#organization").value;
+      $("#organization").value = "playlist";
+    } else if ($("#organization").value === "playlist") {
+      $("#organization").value = state.previousOrganization || "flat";
+    }
+    updateFinalPathPreview();
+    updateDownloadButton();
   }
 
-  // ---------------------------------------------------------------- storage
+  // --------------------------------------------------------------- storage
 
   function mountLabel(mount) {
     const name = mount.label || mount.mountpoint;
@@ -552,25 +630,13 @@
     const type = mount.fat32 ? "FAT32" : (mount.fstype || "");
     return `${name} — ${free} libres${type ? ` · ${type}` : ""}`;
   }
-
   function refreshStorageSelect() {
     if (!state.env) return;
     const select = $("#storageSelect");
-    const current = ($("#destinationInput").value || "").trim();
+    const current = $("#destinationInput").value.trim();
     select.replaceChildren();
     const seen = new Set();
-    const mounts = [...(state.env.mounts || [])];
-    const homeMusic = `${state.env.home || ""}/Music`;
-    if (homeMusic && !mounts.some((mount) => mount.mountpoint === homeMusic)) {
-      mounts.push({
-        mountpoint: homeMusic,
-        label: "Música (predeterminada)",
-        free: null,
-        fstype: "",
-        fat32: false,
-      });
-    }
-    for (const mount of mounts) {
+    for (const mount of state.env.mounts || []) {
       if (!mount.mountpoint || seen.has(mount.mountpoint)) continue;
       seen.add(mount.mountpoint);
       const option = make("option", "", mountLabel(mount));
@@ -580,22 +646,21 @@
     const custom = make("option", "", "Otra carpeta…");
     custom.value = "__custom__";
     select.appendChild(custom);
-    if (seen.has(current)) select.value = current;
-    else select.value = "__custom__";
+    select.value = seen.has(current) ? current : "__custom__";
   }
-
   function updateDestinationSelect() {
-    const path = ($("#destinationInput").value || "").trim();
+    const path = $("#destinationInput").value.trim();
     const select = $("#storageSelect");
-    const option = Array.from(select.options).find((item) => item.value === path);
+    const option = [...select.options].find((entry) => entry.value === path);
     select.value = option ? path : "__custom__";
   }
-
   function renderStorageInfo(info, error = null) {
     const label = $("#storageLabel");
     const free = $("#storageFree");
     const fill = $("#storageBarFill");
     const warning = $("#storageFatWarning");
+    const destinationError = $("#destinationError");
+    if (destinationError) destinationError.hidden = true;
     if (error) {
       text(label, "Destino no válido");
       label.title = error;
@@ -603,6 +668,10 @@
       fill.style.width = "0%";
       fill.className = "danger";
       warning.hidden = true;
+      if (destinationError) {
+        text(destinationError, error);
+        destinationError.hidden = false;
+      }
       return;
     }
     if (!info) {
@@ -614,8 +683,7 @@
       return;
     }
     const type = info.fat32 ? "FAT32" : (info.fstype || "disco");
-    const creation = info.exists === false ? " · se creará" : "";
-    text(label, `${type}${creation}`);
+    text(label, `${type}${info.exists === false ? " · se creará" : ""}`);
     label.title = info.path || "";
     text(free, info.free != null ? `${formatBytes(info.free)} libres de ${formatBytes(info.total)}` : "espacio desconocido");
     const percent = Math.max(0, Math.min(100, Number(info.percent_used) || 0));
@@ -623,9 +691,23 @@
     fill.className = percent >= 90 ? "danger" : percent >= 75 ? "warn" : "";
     warning.hidden = !info.fat32;
   }
-
+  function updateFinalPathPreview() {
+    const node = $("#finalPathPreview");
+    if (!node) return;
+    const settings = state.settings;
+    if (!settings) { text(node, "Ruta final: —"); return; }
+    const base = state.destination.info?.path || $("#destinationInput").value.trim() || "—";
+    let finalPath = base;
+    if (settings.output.organization === "playlist" && state.playlist?.title) {
+      finalPath = `${base.replace(/\/+$/, "")}/${sanitizeFolderName(state.playlist.title)}`;
+    }
+    node.replaceChildren();
+    node.appendChild(make("span", "", "Ruta final: "));
+    node.appendChild(make("strong", "", finalPath));
+    $("#playlistFolderToggle").disabled = !state.playlist?.title || activeJob();
+  }
   async function checkDestination(showToastOnError = false) {
-    const path = ($("#destinationInput").value || "").trim();
+    const path = $("#destinationInput").value.trim();
     state.destination.path = path;
     if (!path) {
       state.destination.valid = false;
@@ -642,6 +724,7 @@
       state.destination = { path, valid: Boolean(data.storage && data.storage.writable), info: data.storage };
       renderStorageInfo(data.storage);
       updateDestinationSelect();
+      updateFinalPathPreview();
     } catch (error) {
       if (seq !== state.destinationSeq) return;
       state.destination = { path, valid: false, info: null };
@@ -650,17 +733,14 @@
     }
     updateDownloadButton();
   }
-
   function scheduleDestinationCheck() {
     window.clearTimeout(state.destinationTimer);
     state.destinationTimer = window.setTimeout(() => {
-      // Cambiar de carpeta no convierte el perfil de formato en "personalizado".
       syncSettingsFromUI(false);
       checkDestination();
       updateSummary();
-    }, 350);
+    }, 320);
   }
-
   async function refreshStorage(showToast = true) {
     try {
       const data = await api("/api/storage");
@@ -676,15 +756,13 @@
     }
   }
 
-  // ---------------------------------------------------------------- folder browser
+  // ----------------------------------------------------------- folder browser
 
   function openBrowser() {
     const dialog = $("#browserDialog");
-    const start = ($("#destinationInput").value || "").trim() || (state.env && state.env.home) || "/";
     if (!dialog.open) dialog.showModal();
-    loadBrowse(start);
+    loadBrowse($("#destinationInput").value.trim() || state.env?.home || "/tmp");
   }
-
   async function loadBrowse(path) {
     const dialog = $("#browserDialog");
     if (!dialog.open) dialog.showModal();
@@ -693,47 +771,36 @@
     $("#browseError").textContent = "";
     $("#browseList").replaceChildren();
     $("#browseSelectBtn").disabled = true;
-    state.browse.busy = true;
     try {
       const data = await api("/api/storage/browse", { method: "POST", body: { path } });
-      state.browse.data = data;
-      state.browse.path = data.path;
-      state.browse.parent = data.parent;
+      state.browse = { ...state.browse, path: data.path, parent: data.parent, data, roots: data.roots || [] };
       text($("#browsePath"), data.path);
       renderBreadcrumbs(data.path, data.roots || []);
-      renderBrowseRoots(data.roots || []);
+      renderBrowseQuick(data.roots || []);
       renderBrowseEntries(data.entries || []);
       renderBrowseStorage(data.storage);
       $("#browseSelectBtn").disabled = false;
       $("#browseUpBtn").disabled = !data.parent;
     } catch (error) {
-      state.browse.busy = false;
       $("#browseLoading").hidden = true;
       $("#browseError").hidden = false;
       $("#browseError").textContent = error.message;
       return;
     }
-    state.browse.busy = false;
     $("#browseLoading").hidden = true;
   }
-
   function renderBreadcrumbs(path, roots = []) {
     const nav = $("#breadcrumbs");
     nav.replaceChildren();
-    const homeRoot = (state.env && state.env.home) || "/";
-    let rootPath = null;
+    let rootPath = state.env?.home || "/";
     let rootLabel = "Inicio";
     for (const root of roots) {
       if (path === root.path || path.startsWith(root.path.replace(/\/$/, "") + "/")) {
-        if (!rootPath || root.path.length > rootPath.length) {
+        if (!rootPath || root.path.length > rootPath.length || rootPath === (state.env?.home || "/")) {
           rootPath = root.path;
           rootLabel = root.label;
         }
       }
-    }
-    if (!rootPath) {
-      rootPath = homeRoot;
-      rootLabel = "Inicio";
     }
     const rootButton = make("button", "crumb", rootLabel);
     rootButton.type = "button";
@@ -753,19 +820,31 @@
       nav.appendChild(button);
     }
   }
-
-  function renderBrowseRoots(roots) {
-    const container = $("#browseRoots");
+  function renderBrowseQuick(roots) {
+    const container = $("#browseQuick");
     container.replaceChildren();
-    for (const root of roots) {
-      const button = make("button", "browser-root", root.label);
+    const seen = new Set();
+    const candidates = [];
+    if (state.env?.home) {
+      candidates.push({ label: "Inicio", path: state.env.home });
+      for (const name of ["Documentos", "Descargas", "Música", "Music", "Downloads", "Documents"]) {
+        candidates.push({ label: name, path: `${state.env.home}/${name}` });
+      }
+    }
+    for (const mount of state.env?.mounts || []) {
+      candidates.push({ label: mount.label || mount.mountpoint, path: mount.mountpoint });
+    }
+    for (const root of roots) candidates.push(root);
+    for (const item of candidates) {
+      if (!item.path || seen.has(item.path)) continue;
+      seen.add(item.path);
+      const button = make("button", "browser-quick-button", item.label);
       button.type = "button";
-      button.title = root.path;
-      button.addEventListener("click", () => loadBrowse(root.path));
+      button.title = item.path;
+      button.addEventListener("click", () => loadBrowse(item.path));
       container.appendChild(button);
     }
   }
-
   function renderBrowseEntries(entries) {
     const list = $("#browseList");
     list.replaceChildren();
@@ -785,27 +864,15 @@
       list.appendChild(li);
     }
   }
-
   function renderBrowseStorage(info) {
-    if (!info) {
-      text($("#browseStorage"), "");
-      return;
-    }
-    text($("#browseStorage"), info.free != null ? `${formatBytes(info.free)} libres` : "");
+    text($("#browseStorage"), info && info.free != null ? `${formatBytes(info.free)} libres · ${info.fat32 ? "FAT32" : (info.fstype || "")}` : "");
   }
-
   async function createFolderInBrowser() {
     if (!state.browse.path) return;
     const name = $("#newFolderName").value.trim();
-    if (!name) {
-      toast("Escribe un nombre para la nueva carpeta.", "warning");
-      return;
-    }
+    if (!name) { toast("Escribe un nombre para la nueva carpeta.", "warning"); return; }
     try {
-      const data = await api("/api/storage/create", {
-        method: "POST",
-        body: { parent: state.browse.path, name },
-      });
+      const data = await api("/api/storage/create", { method: "POST", body: { parent: state.browse.path, name } });
       $("#newFolderName").value = "";
       toast(`Carpeta creada: ${data.path}`, "success");
       await loadBrowse(data.path);
@@ -817,44 +884,132 @@
   // ---------------------------------------------------------------- engine
 
   function renderEngine() {
-    const container = $("#engineStatus");
-    container.replaceChildren();
-    const deps = state.health ? state.health.dependencies : null;
+    const button = $("#engineStatus");
+    const label = $("#engineStatusLabel");
+    const deps = state.health?.dependencies;
     if (!deps) {
-      container.appendChild(make("span", "engine-placeholder", "Motor no disponible"));
+      state.engineReady = false;
+      button.className = "engine-pill bad";
+      text(label, "Motor no disponible");
+      button.title = "No se pudo consultar el estado del motor.";
+      updateDownloadButton();
       return;
     }
-    const required = [
-      ["yt_dlp", "yt-dlp", true],
-      ["ffmpeg", "FFmpeg", true],
-      ["ffprobe", "FFprobe", true],
-      ["deno", "deno", false],
-    ];
-    state.engineReady = required.filter(([, , mandatory]) => mandatory)
-      .every(([key]) => deps[key] && deps[key].available);
-    for (const [key, label, mandatory] of required) {
-      const dep = deps[key] || { available: false };
-      const chip = make("span", `engine-chip ${dep.available ? "ok" : mandatory ? "missing" : "optional"}`);
-      chip.appendChild(make("span", "dot"));
-      chip.appendChild(make("span", "", label));
-      const version = dep.version || (dep.available ? "disponible" : "no instalado");
-      chip.title = `${label}: ${version}${dep.path ? `\n${dep.path}` : ""}`;
-      container.appendChild(chip);
+    const required = ["yt_dlp", "ffmpeg", "ffprobe"];
+    state.engineReady = required.every((key) => deps[key]?.available);
+    const missing = required.filter((key) => !deps[key]?.available);
+    const deno = deps.deno?.available;
+    const compact = window.matchMedia("(max-width: 560px)").matches;
+    button.className = `engine-pill ${missing.length ? "bad" : deno ? "ok" : "warn"}`;
+    text(label, missing.length ? (compact ? "Faltan apps" : "Faltan dependencias") : deno ? (compact ? "Motor OK" : "Motor operativo") : (compact ? "Sin Deno" : "Motor operativo · sin Deno"));
+    const lines = [];
+    for (const key of ["yt_dlp", "ffmpeg", "ffprobe", "deno", "node", "mutagen"]) {
+      const dep = deps[key];
+      if (dep) lines.push(`${dep.name}: ${dep.available ? (dep.version || "disponible") : "no disponible"}`);
     }
-    if (!state.engineReady) {
-      toast("Faltan yt-dlp, FFmpeg o FFprobe. Instálalos para poder descargar.", "error", "Dependencias incompletas");
-    }
+    button.title = lines.join("\n");
     updateDownloadButton();
   }
+  async function openDiagnostics() {
+    const dialog = $("#diagnosticsDialog");
+    if (!dialog.open) dialog.showModal();
+    await refreshDiagnostics();
+  }
+  async function refreshDiagnostics() {
+    try {
+      const [health, env] = await Promise.all([
+        api("/api/health?refresh=1"),
+        api("/api/env"),
+      ]);
+      state.health = health;
+      state.env = env;
+      renderEngine();
+    } catch (error) {
+      toast(error.message, "warning", "Diagnóstico incompleto");
+    }
+    renderDiagnostics();
+  }
+  function renderDiagnostics() {
+    const health = state.health;
+    const env = state.env;
+    const content = $("#diagnosticsContent");
+    content.replaceChildren();
+    const status = $("#diagnosticsStatus");
+    const deps = health?.dependencies || {};
+    const required = ["yt_dlp", "ffmpeg", "ffprobe"];
+    const missing = required.filter((key) => !deps[key]?.available);
+    const hasDeno = Boolean(deps.deno?.available);
+    status.className = `diagnostics-status ${missing.length ? "bad" : hasDeno ? "ok" : "warn"}`;
+    text(status, missing.length
+      ? `Faltan dependencias obligatorias: ${missing.map((key) => deps[key]?.name || key).join(", ")}`
+      : hasDeno ? "Motor operativo. Dependencias obligatorias y Deno disponibles." : "Motor operativo para descargas básicas. Deno no está instalado.");
+    const section = (title) => {
+      const wrap = make("div", "diag-section");
+      wrap.appendChild(make("h3", "", title));
+      content.appendChild(wrap);
+      return wrap;
+    };
+    const row = (parent, name, value) => {
+      const line = make("div", "diag-row");
+      line.appendChild(make("span", "", name));
+      line.appendChild(make("span", "", value == null || value === "" ? "—" : value));
+      parent.appendChild(line);
+    };
+    const system = section("Sistema");
+    row(system, "YTMusic Web", APP_VERSION || "—");
+    row(system, "Python", health?.diagnostics?.python || env?.python || "—");
+    row(system, "Plataforma", health?.diagnostics?.platform || "—");
+    row(system, "Arquitectura", health?.diagnostics?.architecture || "—");
+    row(system, "Tiempo activo", health ? formatEta(health.uptime_seconds) : "—");
+    const depsSection = section("Dependencias");
+    for (const key of ["yt_dlp", "ffmpeg", "ffprobe", "deno", "node", "bun", "quickjs", "mutagen", "xdg_open"]) {
+      const dep = deps[key];
+      if (!dep) continue;
+      row(depsSection, dep.name, dep.available ? (dep.version || "disponible") : "no disponible");
+    }
+    const warnings = health?.diagnostics?.warnings || [];
+    const warnSection = section("Advertencias");
+    if (!warnings.length) {
+      warnSection.appendChild(make("p", "field-note", "No hay advertencias generales del motor."));
+    } else {
+      for (const warning of warnings) warnSection.appendChild(make("p", "diag-warning", warning));
+    }
+    const paths = section("Rutas y límites");
+    row(paths, "Configuración", env?.paths?.config || "—");
+    row(paths, "Datos", env?.paths?.data || "—");
+    row(paths, "Caché", env?.paths?.cache || "—");
+    row(paths, "Máx. canciones", env?.limits?.max_items ?? "—");
+    row(paths, "Cuerpo JSON", env?.limits?.max_body_bytes ? `${env.limits.max_body_bytes} B` : "—");
+    text($("#diagnosticsRecommendation"), missing.length
+      ? "Instala yt-dlp, FFmpeg y FFprobe en PATH y reinicia el servidor. No se instala nada automáticamente."
+      : hasDeno
+        ? "Deno está disponible. Mantén yt-dlp actualizado; la compatibilidad de formatos puede cambiar."
+        : "Deno es opcional pero recomendado por yt-dlp para resolver retos de YouTube. En Fedora consulta docs/DENO.md y añade ~/.deno/bin a PATH; no se instala automáticamente.");
+  }
+  function diagnosticsText() {
+    const health = state.health;
+    const env = state.env;
+    const deps = health?.dependencies || {};
+    const lines = [
+      `YTMusic Web ${APP_VERSION}`,
+      `Python: ${health?.diagnostics?.python || env?.python || "—"}`,
+      `Plataforma: ${health?.diagnostics?.platform || "—"}`,
+    ];
+    for (const [key, dep] of Object.entries(deps)) {
+      lines.push(`${dep.name || key}: ${dep.available ? (dep.version || "disponible") : "no disponible"}${dep.path ? ` (${dep.path})` : ""}`);
+    }
+    for (const warning of health?.diagnostics?.warnings || []) lines.push(`ADVERTENCIA: ${warning}`);
+    return lines.join("\n");
+  }
 
-  // ---------------------------------------------------------------- inspection
+  // -------------------------------------------------------------- inspection
 
   function setInspecting(active) {
     state.inspecting = active;
     $("#inspectBtn").disabled = active;
     $("#cancelInspectBtn").hidden = !active;
+    $("#cancelInspectBtn").disabled = false;
     $("#inspectStatus").hidden = !active;
-    $("#inspectBtn").classList.toggle("is-loading", active);
     if (active) {
       text($("#inspectStatusText"), "Analizando la URL de YouTube…");
       $("#playlistSkeleton").hidden = false;
@@ -862,33 +1017,29 @@
       $("#inspectError").hidden = true;
       $("#trackList").hidden = true;
       $("#playlistToolbar").hidden = true;
-      $("#selectionSummary").hidden = true;
       $("#filterEmpty").hidden = true;
+      $("#resultStrip").hidden = true;
+      $("#playlistMeta").hidden = true;
+      $("#playlistWarnings").hidden = true;
       text($("#playlistTitle"), "Analizando…");
-      text($("#playlistSubtitle"), "Obteniendo la lista de videos. Esto puede tardar unos segundos.");
-      $("#playlistBadges").replaceChildren();
+      text($("#playlistSubtitle"), "Obteniendo la lista de videos. Espera un momento.");
     } else {
       $("#playlistSkeleton").hidden = true;
     }
     updateDownloadButton();
   }
-
   function stopInspectionTimer() {
-    if (state.inspectTimer) {
-      window.clearTimeout(state.inspectTimer);
-      state.inspectTimer = null;
-    }
+    if (state.inspectTimer) { window.clearTimeout(state.inspectTimer); state.inspectTimer = null; }
   }
-
   async function analyzeUrl(event) {
     if (event) event.preventDefault();
     if (state.inspecting) return;
-    const url = $("#urlInput").value.trim();
-    if (!url) {
-      toast("Pega una URL de YouTube para analizarla.", "warning");
-      $("#urlInput").focus();
+    if (activeJob()) {
+      toast("Espera a que termine el trabajo activo antes de analizar otra lista.", "warning");
       return;
     }
+    const url = $("#urlInput").value.trim();
+    if (!url) { toast("Pega una URL de YouTube para analizarla.", "warning"); $("#urlInput").focus(); return; }
     try {
       const parsed = new URL(url);
       if (!["http:", "https:"].includes(parsed.protocol)) throw new Error();
@@ -897,18 +1048,23 @@
       $("#urlInput").focus();
       return;
     }
+    if (state.jobId) clearJobView();
     stopInspectionTimer();
     state.inspectId = null;
     state.items = [];
     state.selected.clear();
     state.rowById.clear();
+    state.playlist = null;
+    state.inspectionWarnings = [];
     state.focusedKey = null;
     $("#trackList").replaceChildren();
-    $("#playlistBadges").replaceChildren();
+    $("#playlistWarnings").replaceChildren();
+    $("#playlistWarnings").hidden = true;
+    $("#playlistMeta").hidden = true;
     $("#inspectError").hidden = true;
     $("#filterEmpty").hidden = true;
-    $("#selectionSummary").hidden = true;
     $("#playlistToolbar").hidden = true;
+    $("#resultStrip").hidden = true;
     setInspecting(true);
     try {
       const data = await api("/api/inspect", { method: "POST", body: { url } });
@@ -919,43 +1075,28 @@
       handleInspectionError(error.message);
     }
   }
-
   async function pollInspection() {
     if (!state.inspectId) return;
     const id = state.inspectId;
     try {
       const data = await api(`/api/inspect/${id}`);
       if (state.inspectId !== id) return;
-      if (data.status === "running") {
-        state.inspectTimer = window.setTimeout(pollInspection, 700);
-        return;
-      }
-      if (data.status === "completed") {
-        finishInspection(data.result, data.warnings || []);
-        return;
-      }
-      if (data.status === "cancelled") {
-        setInspecting(false);
-        handleInspectionError("Análisis cancelado.");
-        return;
-      }
+      if (data.status === "running") { state.inspectTimer = window.setTimeout(pollInspection, 700); return; }
+      if (data.status === "completed") { finishInspection(data.result, data.warnings || []); return; }
+      if (data.status === "cancelled") { setInspecting(false); handleInspectionError("Análisis cancelado."); return; }
       handleInspectionError((data.error && data.error.message) || "No se pudo analizar la lista.");
     } catch (error) {
       if (state.inspectId === id) handleInspectionError(error.message);
     }
   }
-
   async function cancelInspection() {
     if (!state.inspectId) return;
     try {
       text($("#inspectStatusText"), "Cancelando análisis…");
       $("#cancelInspectBtn").disabled = true;
       await api(`/api/inspect/${state.inspectId}/cancel`, { method: "POST", body: {} });
-    } catch (error) {
-      toast(error.message, "warning");
-    }
+    } catch (error) { toast(error.message, "warning"); }
   }
-
   function handleInspectionError(message) {
     stopInspectionTimer();
     state.inspectId = null;
@@ -963,240 +1104,333 @@
     state.selected.clear();
     state.rowById.clear();
     setInspecting(false);
-    $("#cancelInspectBtn").disabled = false;
     $("#playlistEmpty").hidden = true;
     $("#inspectError").hidden = false;
     text($("#inspectErrorMessage"), message);
     text($("#playlistTitle"), "Sin resultados");
     text($("#playlistSubtitle"), "Revisa la URL e inténtalo de nuevo.");
-    $("#playlistBadges").replaceChildren();
+    $("#playlistMeta").hidden = true;
+    $("#playlistWarnings").hidden = true;
     $("#playlistToolbar").hidden = true;
-    $("#selectionSummary").hidden = true;
-    updateDownloadButton();
     updateSummary();
+    updateDownloadButton();
   }
-
   function finishInspection(result, warnings) {
     stopInspectionTimer();
     state.inspectId = null;
     setInspecting(false);
-    $("#cancelInspectBtn").disabled = false;
-    if (!result) {
-      handleInspectionError("El análisis terminó sin datos.");
-      return;
-    }
+    if (!result) { handleInspectionError("El análisis terminó sin datos."); return; }
     state.playlist = result.playlist || { title: "Playlist", count: 0, known_duration: 0 };
+    state.inspectionWarnings = [...new Set([...warnings, ...(result.warnings || [])].map(friendlyWarning).filter(Boolean))];
     state.items = (result.entries || []).map((item, index) => ({
       ...item,
       key: item.video_id ? `${item.video_id}:${index}` : `u:${index}`,
+      index,
+      jobItem: null,
+      previousJobItem: null,
     }));
     state.selected = new Set(state.items.filter((item) => item.available).map((item) => item.key));
     state.filter = "";
+    state.statusFilter = "all";
     $("#searchInput").value = "";
+    $("#statusFilter").value = "all";
     state.focusedKey = null;
     renderPlaylist();
     updateSummary();
     updateDownloadButton();
-    const warn = [...new Set([...(warnings || []), ...(result.warnings || [])].filter(Boolean))];
-    if (warn.length) toast(warn.join(" "), "warning", "Avisos del análisis");
+    updateFinalPathPreview();
     if (!state.items.length) {
       $("#playlistEmpty").hidden = false;
-      $("#playlistEmpty h3").textContent = "La lista está vacía";
-      $("#playlistEmpty p").textContent = "No se encontraron videos disponibles en esta URL.";
+      text($("#playlistEmpty h3"), "La lista está vacía");
+      text($("#playlistEmpty p"), "No se encontraron videos disponibles en esta URL.");
       $("#trackList").hidden = true;
     }
-    if (result.entries && result.entries.length) {
-      $("#playlistScroll").scrollTop = 0;
-    }
+    $("#playlistScroll").scrollTop = 0;
   }
 
-  function renderPlaylist() {
-    const playlist = state.playlist || { title: "Playlist", count: 0 };
-    text($("#playlistTitle"), playlist.title || "Playlist");
-    const summary = itemDurationSummary(state.items);
-    const known = summary.known || playlist.known_duration || 0;
-    const countLabel = state.items.length === 1 ? "video" : "videos";
-    const parts = [
-      `${state.items.length} ${countLabel}`,
-      `Duración conocida ${formatDurationLong(known)}`,
-    ];
-    if (playlist.uploader) parts.push(playlist.uploader);
-    if (playlist.truncated) parts.push("lista limitada");
-    text($("#playlistSubtitle"), parts.join(" · "));
-    $("#playlistEmpty").hidden = state.items.length > 0;
-    $("#playlistToolbar").hidden = state.items.length === 0;
-    $("#selectionSummary").hidden = state.items.length === 0;
-    $("#inspectError").hidden = true;
-    $("#filterEmpty").hidden = true;
-    $("#playlistSkeleton").hidden = true;
-    $("#trackList").hidden = state.items.length === 0;
+  // --------------------------------------------------------------- playlist
 
-    const badges = $("#playlistBadges");
-    badges.replaceChildren();
-    const totalBadge = make("span", "badge accent", "");
-    totalBadge.appendChild(icon("list"));
-    totalBadge.appendChild(make("span", "", `${state.items.length} ${state.items.length === 1 ? "video" : "videos"}`));
-    badges.appendChild(totalBadge);
-    const durationBadge = make("span", "badge");
-    durationBadge.appendChild(icon("clock"));
-    durationBadge.appendChild(make("span", "", formatDurationLong(known)));
-    badges.appendChild(durationBadge);
+  function updatePlaylistMeta() {
+    const meta = $("#playlistMeta");
+    if (!state.playlist || !state.items.length) { meta.hidden = true; return; }
+    const durations = itemDurationSummary(state.items);
+    const pieces = [`${state.items.length} ${state.items.length === 1 ? "canción" : "canciones"}`];
+    if (durations.known > 0) pieces.push(formatDurationLong(durations.known));
+    if (durations.unknown) pieces.push(`${durations.unknown} sin duración`);
     const unavailable = state.items.filter((item) => !item.available).length;
-    if (unavailable) {
-      const badge = make("span", "badge", "");
-      badge.appendChild(icon("alert"));
-      badge.appendChild(make("span", "", `${unavailable} no disponibles`));
-      badges.appendChild(badge);
+    if (unavailable) pieces.push(`${unavailable} no disponibles`);
+    if (state.playlist.truncated) pieces.push("lista limitada");
+    text(meta, pieces.join(" · "));
+    meta.hidden = false;
+    const subtitle = [];
+    if (state.playlist.uploader) subtitle.push(state.playlist.uploader);
+    if (state.playlist.returned_count && state.playlist.count && state.playlist.returned_count < state.playlist.count) subtitle.push(`${state.playlist.returned_count} de ${state.playlist.count}`);
+    text($("#playlistSubtitle"), subtitle.join(" · ") || "Lista de YouTube");
+  }
+  function renderWarnings() {
+    const container = $("#playlistWarnings");
+    const messages = new Set();
+    for (const warning of state.inspectionWarnings) {
+      const friendly = friendlyWarning(warning);
+      if (friendly) messages.add(friendly);
     }
-    if (playlist.truncated) {
-      const badge = make("span", "badge", "");
-      badge.appendChild(icon("info"));
-      badge.appendChild(make("span", "", "Lista limitada"));
-      badges.appendChild(badge);
+    if (state.job) {
+      if (!state.health?.dependencies?.deno?.available) {
+        messages.add(DENO_WARNING);
+      }
+      for (const item of state.job.items || []) {
+        for (const raw of item.warnings || []) {
+          const friendly = friendlyWarning(raw);
+          if (friendly) messages.add(friendly);
+        }
+      }
     }
-
+    container.replaceChildren();
+    if (!messages.size) { container.hidden = true; return; }
+    const values = [...messages];
+    for (const message of values.slice(0, 3)) {
+      const chip = make("span", "warning-chip");
+      chip.appendChild(icon("alert"));
+      chip.appendChild(make("span", "", message));
+      chip.title = message;
+      container.appendChild(chip);
+    }
+    if (values.length > 3) {
+      const more = make("span", "warning-chip", `+${values.length - 3} avisos`);
+      more.title = values.slice(3).join("\n");
+      container.appendChild(more);
+    }
+    container.hidden = false;
+  }
+  function resetRowClasses(row) {
+    for (const name of ["is-selected", "is-unavailable", "is-unselected", "is-active", "is-completed", "is-failed", "is-skipped", "is-cancelled", "is-warning", "is-previous", "is-pending", "is-inspecting", "is-downloading", "is-converting", "is-enriching", "is-tagging", "is-validating", "is-saving", "is-job-locked"]) {
+      row.classList.remove(name);
+    }
+  }
+  function updateRowSelection(item) {
+    const row = state.rowById.get(item.key);
+    if (!row) return;
+    const selected = state.selected.has(item.key);
+    row.classList.toggle("is-selected", selected);
+    row.setAttribute("aria-selected", selected ? "true" : "false");
+    row.classList.toggle("is-job-locked", hasJob());
+  }
+  function createTrackRow(item) {
+    const row = TRACK_TEMPLATE.content.firstElementChild.cloneNode(true);
+    row.dataset.key = item.key;
+    row.dataset.search = normalizeSearch(`${item.title} ${item.artist} ${item.channel}`);
+    row.dataset.index = String(item.index);
+    row.querySelector(".track-pos").textContent = String(item.index + 1).padStart(2, "0");
+    const image = row.querySelector("img");
+    if (item.thumbnail) {
+      image.src = item.thumbnail;
+      image.alt = "";
+      image.addEventListener("error", () => { image.hidden = true; }, { once: true });
+    } else {
+      image.hidden = true;
+    }
+    row.querySelector(".thumb-duration").textContent = formatDuration(item.duration);
+    row.querySelector(".track-title").textContent = item.title || "Sin título";
+    const subtitle = [];
+    if (item.artist) subtitle.push(item.artist);
+    if (item.channel && item.channel !== item.artist) subtitle.push(item.channel);
+    row.querySelector(".track-subtitle").textContent = subtitle.join(" · ") || "Canal desconocido";
+    row.querySelector(".track-duration").textContent = formatDuration(item.duration);
+    row.tabIndex = -1;
+    if (!item.available) row.setAttribute("aria-disabled", "true");
+    const checkbox = row.querySelector(".checkbox-box");
+    if (checkbox) checkbox.title = item.available ? "Alternar selección" : "No disponible";
+    return row;
+  }
+  function renderPlaylist() {
+    const playlist = state.playlist;
+    if (!playlist || !state.items.length) {
+      text($("#playlistTitle"), playlist?.title || "Sin analizar");
+      $("#playlistMeta").hidden = true;
+      $("#playlistToolbar").hidden = true;
+      $("#trackList").hidden = true;
+      $("#playlistEmpty").hidden = false;
+      return;
+    }
+    text($("#playlistTitle"), playlist.title || "Playlist");
+    updatePlaylistMeta();
+    $("#playlistEmpty").hidden = true;
+    $("#playlistToolbar").hidden = false;
+    $("#trackList").hidden = false;
+    $("#inspectError").hidden = true;
     const list = $("#trackList");
     list.replaceChildren();
     state.rowById.clear();
     const fragment = document.createDocumentFragment();
+    const ordered = sortedItems();
     let firstAvailable = null;
-    state.items.forEach((item) => {
-      const row = TRACK_TEMPLATE.content.firstElementChild.cloneNode(true);
-      row.dataset.key = item.key;
-      row.dataset.search = normalizeSearch(`${item.title} ${item.artist} ${item.channel}`);
-      row.setAttribute("aria-label", `${item.title}${item.artist ? `, ${item.artist}` : ""}`);
-      row.classList.toggle("is-unavailable", !item.available);
-      if (!item.available) row.setAttribute("aria-disabled", "true");
-      row.tabIndex = -1;
+    for (const item of ordered) {
+      const row = createTrackRow(item);
       if (item.available && !firstAvailable) firstAvailable = row;
-      const check = row.querySelector(".checkbox-box");
-      if (item.available && state.selected.has(item.key)) {
-        row.classList.add("is-selected");
-        row.setAttribute("aria-selected", "true");
-      } else {
-        row.classList.remove("is-selected");
-        row.setAttribute("aria-selected", "false");
-      }
-      const image = row.querySelector("img");
-      if (item.thumbnail) {
-        image.src = item.thumbnail;
-        image.alt = "";
-        image.addEventListener("error", () => { image.hidden = true; }, { once: true });
-      } else {
-        image.hidden = true;
-      }
-      row.querySelector(".thumb-duration").textContent = formatDuration(item.duration);
-      row.querySelector(".track-title").textContent = item.title || "Sin título";
-      const subtitleParts = [];
-      if (item.artist) subtitleParts.push(item.artist);
-      if (item.channel && item.channel !== item.artist) subtitleParts.push(item.channel);
-      row.querySelector(".track-subtitle").textContent = subtitleParts.join(" · ") || "Canal desconocido";
-      const stateLabel = row.querySelector(".track-state");
-      if (!item.available) {
-        stateLabel.textContent = item.availability && item.availability !== "unavailable" ? item.availability : "No disponible";
-      } else {
-        stateLabel.textContent = "";
-      }
-      if (check) check.title = item.available ? "Alternar selección" : "No disponible";
-      state.rowById.set(item.key, row);
       fragment.appendChild(row);
-    });
+      state.rowById.set(item.key, row);
+    }
     list.appendChild(fragment);
     if (firstAvailable) firstAvailable.tabIndex = 0;
-    updateFilterState();
+    refreshAllRows();
+    updateSelectionControls();
+    applyView();
+    renderWarnings();
   }
-
-  function toggleItem(key) {
-    const item = state.items.find((entry) => entry.key === key);
-    if (!item || !item.available) return;
-    if (state.selected.has(key)) state.selected.delete(key);
-    else state.selected.add(key);
-    const row = state.rowById.get(key);
-    if (row) {
-      const selected = state.selected.has(key);
-      row.classList.toggle("is-selected", selected);
-      row.setAttribute("aria-selected", selected ? "true" : "false");
+  function sortedItems() {
+    const items = state.items.slice();
+    switch (state.sort) {
+      case "title": return items.sort((a, b) => String(a.title).localeCompare(String(b.title), "es", { sensitivity: "base" }));
+      case "artist": return items.sort((a, b) => String(a.artist || a.channel || "").localeCompare(String(b.artist || b.channel || ""), "es", { sensitivity: "base" }) || a.index - b.index);
+      case "duration": return items.sort((a, b) => (a.duration == null ? Number.MAX_SAFE_INTEGER : a.duration) - (b.duration == null ? Number.MAX_SAFE_INTEGER : b.duration) || a.index - b.index);
+      case "status": return items.sort((a, b) => {
+        const av = itemJobView(a); const bv = itemJobView(b);
+        const ag = av ? statusMeta(av.status).group : "unselected";
+        const bg = bv ? statusMeta(bv.status).group : "unselected";
+        return (GROUP_ORDER[ag] ?? 9) - (GROUP_ORDER[bg] ?? 9) || a.index - b.index;
+      });
+      default: return items.sort((a, b) => a.index - b.index);
     }
-    updateSummary();
-    updateDownloadButton();
   }
-
-  function setSelection(mode) {
-    const available = state.items.filter((item) => item.available);
-    if (mode === "all") state.selected = new Set(available.map((item) => item.key));
-    else if (mode === "none") state.selected.clear();
-    else if (mode === "invert") {
-      const next = new Set();
-      for (const item of available) if (!state.selected.has(item.key)) next.add(item.key);
-      state.selected = next;
-    }
-    updateRowSelection();
-    updateSummary();
-    updateDownloadButton();
-  }
-
-  function selectVisible() {
-    let count = 0;
-    for (const item of state.items) {
-      if (!item.available) continue;
+  function reorderRows() {
+    const list = $("#trackList");
+    if (!list || !state.rowById.size) return;
+    const scrollTop = $("#playlistScroll").scrollTop;
+    const focused = document.activeElement?.closest?.(".track-row")?.dataset.key;
+    const fragment = document.createDocumentFragment();
+    for (const item of sortedItems()) {
       const row = state.rowById.get(item.key);
-      if (row && !row.classList.contains("is-filtered")) {
-        state.selected.add(item.key);
-        count += 1;
+      if (row) fragment.appendChild(row);
+    }
+    list.appendChild(fragment);
+    $("#playlistScroll").scrollTop = scrollTop;
+    if (focused) state.rowById.get(focused)?.focus({ preventScroll: true });
+  }
+  function refreshAllRows() {
+    for (const item of state.items) updateRowStatus(item);
+    updateSelectionUI();
+  }
+  function updateSelectionUI() {
+    for (const item of state.items) updateRowSelection(item);
+    updateSelectionControls();
+  }
+  function updateSelectionControls() {
+    const locked = hasJob();
+    for (const button of $$("#playlistToolbar [data-select], #selectVisibleBtn")) button.disabled = locked;
+  }
+  function updateRowStatus(item) {
+    const row = state.rowById.get(item.key);
+    if (!row) return;
+    resetRowClasses(row);
+    const currentJobItem = item.jobItem;
+    const viewItem = currentJobItem || (state.job ? item.previousJobItem : null);
+    const previous = !currentJobItem && Boolean(item.previousJobItem) && Boolean(state.job);
+    if (!state.job) {
+      row.classList.toggle("is-unavailable", !item.available);
+      if (!item.available) {
+        setRowStatus(row, "alert", "No disponible", item.availability || "", null);
+      } else {
+        const estimate = state.settings ? estimateItemBytes(item, state.settings) : null;
+        setRowStatus(row, "check", "Disponible", estimate ? `≈ ${formatBytes(estimate)}` : "", null);
       }
+      row.title = `${item.title}${item.artist ? `\n${item.artist}` : ""}${item.available ? "" : "\nNo disponible"}`;
+      row.dataset.sig = `idle:${item.available}`;
+      return;
     }
-    updateRowSelection();
-    updateSummary();
-    updateDownloadButton();
-    toast(`${count} canción(es) visibles seleccionadas.`, "success");
+    if (!viewItem) {
+      row.classList.add("is-unselected", "is-job-locked");
+      setRowStatus(row, "x", "No seleccionada", "", 0);
+      row.title = `${item.title}\nNo forma parte del trabajo actual.`;
+      row.dataset.sig = "unselected";
+      return;
+    }
+    const status = viewItem.status;
+    const meta = statusMeta(status);
+    const progress = viewItem.progress || {};
+    const percent = progress.percent == null ? null : Math.max(0, Math.min(100, Number(progress.percent)));
+    row.classList.add(`is-${status}`, "is-job-locked");
+    if (previous) row.classList.add("is-previous");
+    if (status === "completed") row.classList.add("is-completed");
+    if (status === "failed") row.classList.add("is-failed");
+    if (status === "skipped") row.classList.add("is-skipped");
+    if (status === "cancelled") row.classList.add("is-cancelled");
+    if (currentJobItem && state.job?.progress?.current_item_id === currentJobItem.item_id) row.classList.add("is-active");
+    const specific = itemWarningsSpecific(viewItem);
+    if (specific.length && status === "completed") row.classList.add("is-warning");
+    let secondary = "";
+    if (status === "completed") {
+      const kind = describeOutputs(viewItem.outputs || []);
+      const size = (viewItem.outputs || []).reduce((sum, output) => sum + (Number(output.size) || 0), 0);
+      secondary = [kind || "Archivo", size ? formatBytes(size) : ""].filter(Boolean).join(" · ");
+    } else if (status === "failed") {
+      const code = viewItem.error?.code;
+      secondary = code === "UNAVAILABLE"
+        ? "Video no disponible"
+        : String(viewItem.error?.message || viewItem.message || "Error").slice(0, 42);
+    } else if (status === "skipped") {
+      secondary = String(viewItem.message || "Ya existe").slice(0, 42);
+    } else if (status === "cancelled") {
+      secondary = "Cancelada";
+    } else if (status === "pending") {
+      secondary = "En cola";
+    } else {
+      const pieces = [];
+      if (percent != null) pieces.push(`${Math.round(percent)}%`);
+      if (status === "downloading" && progress.speed) pieces.push(formatSpeed(progress.speed));
+      if (!pieces.length) pieces.push(STAGE_LABELS[progress.stage] || "Procesando");
+      secondary = pieces.join(" · ");
+    }
+    if (previous) secondary = secondary ? `${secondary} · anterior` : "Trabajo anterior";
+    setRowStatus(row, meta.icon, meta.label, secondary, percent, status === "completed" || status === "skipped" ? 100 : percent);
+    const statusSub = row.querySelector(".track-status-sub");
+    statusSub.title = [secondary, ...specific].filter(Boolean).join("\n");
+    row.title = [
+      item.title,
+      item.artist || item.channel || "",
+      meta.label + (secondary ? ` · ${secondary}` : ""),
+      viewItem.error?.detail || "",
+      ...specific,
+    ].filter(Boolean).join("\n");
+    row.dataset.sig = [status, percent, secondary, previous, specific.join("|")].join("|");
   }
-
-  function updateRowSelection() {
-    for (const [key, row] of state.rowById.entries()) {
-      const selected = state.selected.has(key);
-      row.classList.toggle("is-selected", selected);
-      row.setAttribute("aria-selected", selected ? "true" : "false");
+  function setRowStatus(row, iconName, label, secondary, percent, barPercent = percent) {
+    const main = row.querySelector(".track-status-main");
+    const sub = row.querySelector(".track-status-sub");
+    if (!label) {
+      main.replaceChildren();
+      main.dataset.label = "";
+    } else if (main.dataset.label !== label) {
+      main.replaceChildren(icon(iconName || "info"), make("span", "", label));
+      main.dataset.label = label;
+    }
+    text(sub, secondary || "");
+    const bar = row.querySelector(".row-progress span");
+    if (bar) {
+      if (barPercent == null) bar.style.width = "0%";
+      else bar.style.width = `${Math.max(0, Math.min(100, barPercent))}%`;
     }
   }
 
-  function applyFilter() {
-    state.filter = normalizeSearch($("#searchInput").value);
-    updateFilterState();
-  }
-
-  function updateFilterState() {
+  function applyView({ reorder = false } = {}) {
+    const filter = state.filter;
     let visible = 0;
     for (const item of state.items) {
       const row = state.rowById.get(item.key);
       if (!row) continue;
-      const matches = !state.filter || row.dataset.search.includes(state.filter);
+      const searchMatch = !filter || row.dataset.search.includes(filter);
+      const statusMatch = !state.job || state.statusFilter === "all" || itemGroup(item) === state.statusFilter;
+      const matches = searchMatch && statusMatch;
       row.classList.toggle("is-filtered", !matches);
       if (matches) visible += 1;
     }
     text($("#filterCount"), state.items.length ? `${visible} de ${state.items.length}` : "");
-    $("#filterEmpty").hidden = !(state.items.length > 0 && visible === 0 && state.filter);
+    $("#filterEmpty").hidden = !(state.items.length > 0 && visible === 0 && (filter || state.statusFilter !== "all"));
     $("#trackList").hidden = state.items.length === 0;
-    if (state.focusedKey) {
-      const focused = state.rowById.get(state.focusedKey);
-      if (focused && focused.classList.contains("is-filtered")) state.focusedKey = null;
-    }
+    if (reorder) reorderRows();
   }
-
   function visibleRows() {
-    return state.items
-      .map((item) => state.rowById.get(item.key))
-      .filter((row) => row && !row.classList.contains("is-filtered"));
+    return state.items.map((item) => state.rowById.get(item.key)).filter((row) => row && !row.classList.contains("is-filtered"));
   }
-
-  function moveFocus(currentRow, direction) {
-    const rows = visibleRows();
-    if (!rows.length) return;
-    const current = rows.indexOf(currentRow);
-    let next = current < 0 ? 0 : current + direction;
-    next = Math.max(0, Math.min(rows.length - 1, next));
-    focusRow(rows[next]);
-  }
-
   function focusRow(row) {
     if (!row) return;
     for (const entry of state.rowById.values()) entry.tabIndex = -1;
@@ -1204,13 +1438,18 @@
     row.focus();
     state.focusedKey = row.dataset.key;
   }
-
+  function moveFocus(currentRow, direction) {
+    const rows = visibleRows();
+    if (!rows.length) return;
+    const index = rows.indexOf(currentRow);
+    focusRow(rows[Math.max(0, Math.min(rows.length - 1, index + direction))]);
+  }
   function handleTrackKeydown(event) {
     const row = event.target.closest(".track-row");
     if (!row) return;
     if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
-      toggleItem(row.dataset.key);
+      if (!row.classList.contains("is-job-locked")) toggleItem(row.dataset.key);
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -1224,131 +1463,124 @@
       focusRow(event.key === "Home" ? rows[0] : rows[rows.length - 1]);
     }
   }
+  function toggleItem(key) {
+    if (hasJob()) return;
+    const item = state.items.find((entry) => entry.key === key);
+    if (!item || !item.available) return;
+    if (state.selected.has(key)) state.selected.delete(key);
+    else state.selected.add(key);
+    updateRowSelection(item);
+    updateSummary();
+  }
+  function setSelection(mode) {
+    if (hasJob()) return;
+    const available = state.items.filter((item) => item.available);
+    if (mode === "all") state.selected = new Set(available.map((item) => item.key));
+    else if (mode === "none") state.selected.clear();
+    else if (mode === "invert") {
+      const next = new Set();
+      for (const item of available) if (!state.selected.has(item.key)) next.add(item.key);
+      state.selected = next;
+    }
+    updateSelectionUI();
+    updateSummary();
+  }
+  function selectVisible() {
+    if (hasJob()) return;
+    let count = 0;
+    for (const item of state.items) {
+      if (!item.available) continue;
+      const row = state.rowById.get(item.key);
+      if (row && !row.classList.contains("is-filtered")) { state.selected.add(item.key); count += 1; }
+    }
+    updateSelectionUI();
+    updateSummary();
+    if (count) toast(`${count} canción(es) visibles seleccionadas.`, "success");
+  }
 
   // ---------------------------------------------------------------- summary
 
   function updateSummary() {
     if (!state.settings) return;
     const estimate = estimateSelected();
-    const duration = itemDurationSummary(estimate.items);
-    text($("#selectedCount"), state.selected.size);
-    text($("#selectedLabel"), state.selected.size === 1 ? "seleccionada" : "seleccionadas");
-    text($("#selectedDuration"), formatDurationLong(duration.known || 0));
-    const sizeText = estimate.bytes > 0 ? `≈ ${formatBytes(estimate.bytes)}` : "—";
-    text($("#estimatedSize"), sizeText);
-    const unknown = $("#unknownDurations");
-    if (duration.unknown > 0) {
-      unknown.hidden = false;
-      text(unknown, `+${duration.unknown} sin duración`);
-    } else {
-      unknown.hidden = true;
-    }
-    const countPhrase = state.selected.size === 1
-      ? "1 canción seleccionada"
-      : `${state.selected.size} canciones seleccionadas`;
-    text($("#downloadEstimate"), countPhrase);
-    text($("#downloadSize"), sizeText);
+    const durations = itemDurationSummary(estimate.items);
+    const format = state.settings.mode === "audio"
+      ? `${state.settings.audio.format === "mp3" ? "MP3" : state.settings.audio.format.toUpperCase()}${["mp3", "m4a"].includes(state.settings.audio.format) ? ` · ${state.settings.audio.quality}` : ""}`
+      : `${state.settings.video.container.toUpperCase()} · ${state.settings.video.max_height}p${state.settings.video.also_mp3 ? " + MP3" : ""}`;
+    const countText = `${state.selected.size} ${state.selected.size === 1 ? "seleccionada" : "seleccionadas"}${durations.known ? ` · ${formatDurationLong(durations.known)}` : ""}`;
+    text($("#downloadEstimate"), countText);
+    text($("#downloadDetails"), format);
+    text($("#downloadSize"), estimate.bytes ? `≈ ${formatBytes(estimate.bytes)}` : "—");
     updateDownloadButton();
   }
-
   function updateDownloadButton() {
     const button = $("#downloadBtn");
-    if (!button) return;
-    if (!state.settings) {
-      button.disabled = true;
-      text($("#downloadBtnLabel"), "Descargar");
-      $("#downloadHint").textContent = "Cargando preferencias…";
-      return;
-    }
+    if (!button || !state.settings) return;
     const count = state.selected.size;
-    const label = $("#downloadBtnLabel");
-    const hint = $("#downloadHint");
-    const active = state.job && ["queued", "running", "cancelling"].includes(state.job.status);
     const estimate = estimateSelected();
-    let reason = "";
-    if (!state.engineReady) reason = "Faltan dependencias obligatorias (yt-dlp, FFmpeg o FFprobe).";
-    else if (active) reason = "Espera a que termine el trabajo actual.";
-    else if (state.inspecting) reason = "Analizando la lista…";
-    else if (!state.items.length) reason = "Analiza una playlist para comenzar.";
-    else if (!count) reason = "Selecciona al menos una canción.";
-    else if (!state.destination.valid) reason = "Revisa la carpeta de destino.";
-    else if (state.destination.info && state.destination.info.free != null && estimate.bytes > state.destination.info.free) {
-      reason = "El espacio libre parece insuficiente para la selección actual.";
-    } else if (state.settings.duplicates.policy === "replace") reason = "Se pedirá confirmación antes de reemplazar archivos.";
-    else reason = `${state.settings.mode === "audio" ? "Audio" : "Video"} · ${state.settings.profile === "custom" ? "ajustes personalizados" : (profileById(state.settings.profile)?.name || "perfil")}`;
-    const disabled = Boolean(reason.startsWith("Faltan") || reason.startsWith("Analizando") || reason.startsWith("Analiza")
-      || reason.startsWith("Selecciona") || reason.startsWith("Revisa") || reason.startsWith("Espera") || reason.startsWith("El espacio"));
+    const jobRunning = state.jobId && (!state.job || activeJob() || state.job.status === "queued" || state.job.status === "cancelling");
+    const jobDone = state.jobId && terminalJob();
+    let hint = "";
+    let disabled = false;
+    if (!state.engineReady) { hint = "Faltan dependencias obligatorias del motor."; disabled = true; }
+    else if (jobRunning) { hint = "Espera a que termine el trabajo actual."; disabled = true; }
+    else if (jobDone) { hint = "Consulta el resumen o inicia una nueva descarga."; disabled = true; }
+    else if (!state.items.length) { hint = "Analiza una playlist para comenzar."; disabled = true; }
+    else if (!count) { hint = "Selecciona al menos una canción."; disabled = true; }
+    else if (!state.destination.valid) { hint = "Revisa la carpeta de destino."; disabled = true; }
+    else if (state.destination.info?.free != null && estimate.bytes > state.destination.info.free) { hint = "El espacio libre parece insuficiente."; disabled = true; }
+    else if (state.settings.duplicates.policy === "replace") { hint = "Se pedirá confirmación antes de reemplazar archivos."; }
+    else { hint = `${state.settings.profile === "custom" ? "Personalizado" : (profileById(state.settings.profile)?.name || "Perfil")} · ${state.settings.mode === "audio" ? "Audio" : "Video"}`; }
     button.disabled = disabled;
-    if (active) {
-      text(label, "Trabajo en curso");
-    } else if (count) {
-      text(label, `Descargar ${count} ${count === 1 ? "canción" : "canciones"}`);
-    } else {
-      text(label, "Descargar");
-    }
-    if (hint) text(hint, reason);
+    if (jobRunning) text($("#downloadBtnLabel"), "Trabajo en curso");
+    else if (jobDone) text($("#downloadBtnLabel"), "Trabajo finalizado");
+    else text($("#downloadBtnLabel"), count ? `Descargar ${count} ${count === 1 ? "canción" : "canciones"}` : "Descargar");
+    text($("#downloadHint"), hint);
   }
 
-  // ---------------------------------------------------------------- job
+  // -------------------------------------------------------------------- job
 
-  function setJobPanelVisible() {
-    $("#jobPanel").hidden = false;
-    $("#logPanel").hidden = false;
-  }
-
-  function resetJobView() {
+  function startJob(jobId, { previous = null } = {}) {
+    stopJobPolling();
+    state.previousJobItems = previous instanceof Map ? previous : new Map();
     state.job = null;
-    state.jobId = null;
-    state.jobRows.clear();
+    state.jobId = jobId;
+    state.lastJobStatus = null;
+    state.jobWarnings = [];
     state.logs = [];
     state.logCursor = 0;
-    state.lastJobStatus = null;
-    $("#jobItemList").replaceChildren();
-    $("#logList").replaceChildren();
-    $("#jobSummary").hidden = true;
-    $("#jobSummary").replaceChildren();
-    text($("#jobTitle"), "Preparando trabajo…");
-    text($("#jobSubtitle"), "");
-    text($("#jobStatus"), "En cola");
-    text($("#jobPercent"), "0%");
-    $("#jobProgressBar").style.width = "0%";
-    text($("#jobCurrent"), "Esperando turno…");
-    text($("#jobCounts"), "");
-    text($("#jobTiming"), "");
-    text($("#jobSpeed"), "—");
-    text($("#jobEta"), "—");
-    text($("#jobElapsed"), "0:00");
-    $("#cancelJobBtn").hidden = false;
-    $("#cancelJobBtn").disabled = false;
-    $("#retryFailedBtn").hidden = true;
-    $("#openFolderBtn").hidden = true;
-    $("#exportSummaryBtn").hidden = true;
-    $("#logEmpty").hidden = false;
-    setLogCollapsed(false);
-    updateLogCounter();
-  }
-
-  function startJob(jobId) {
-    stopJobPolling();
-    state.jobId = jobId;
+    state.logLevel = "ALL";
+    state.logOpen = false;
     localStorage.setItem("ytmw.lastJob", jobId);
-    setJobPanelVisible();
+    $("#logList").replaceChildren();
+    $("#logEmpty").hidden = false;
+    $("#logPanel").hidden = true;
+    $("#activityLogsBtn").setAttribute("aria-expanded", "false");
+    $("#resultStrip").hidden = true;
+    $("#activityDock").hidden = false;
+    $("#activityTitle").textContent = "En cola";
+    $("#activityPercent").textContent = "0%";
+    $("#activityProgressBar").style.width = "0%";
+    $("#activityCounts").textContent = "Preparando…";
+    $("#activityCurrent").textContent = state.playlist?.title || "";
+    $("#activitySpeed").textContent = "—";
+    $("#activityEta").textContent = "—";
+    $("#activityElapsed").textContent = "0:00";
+    $("#cancelJobBtn").hidden = false;
+    $("#activitySummaryBtn").hidden = true;
+    state.statusFilter = "all";
+    $("#statusFilterWrap").hidden = false;
+    $("#statusFilter").value = "all";
+    setConfigLocked(true);
+    refreshAllRows();
+    updateSelectionUI();
     updateDownloadButton();
     pollJob();
-    $("#jobPanel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
-
   function stopJobPolling() {
-    if (state.jobTimer) {
-      window.clearTimeout(state.jobTimer);
-      state.jobTimer = null;
-    }
-    if (state.jobAbort) {
-      state.jobAbort.abort();
-      state.jobAbort = null;
-    }
+    if (state.jobTimer) { window.clearTimeout(state.jobTimer); state.jobTimer = null; }
+    if (state.jobAbort) { state.jobAbort.abort(); state.jobAbort = null; }
   }
-
   async function pollJob() {
     if (!state.jobId) return;
     const id = state.jobId;
@@ -1360,18 +1592,17 @@
       const previousStatus = state.lastJobStatus;
       state.job = job;
       appendLogs(job.logs);
+      hydrateItemsFromJob(job);
+      applyJobToItems(job);
       renderJob(job);
-      const active = ["queued", "running", "cancelling"].includes(job.status);
+      const active = ACTIVE_JOB_STATUSES.includes(job.status);
       if (active) {
-        const delay = job.status === "queued" ? 900 : (document.hidden ? 2500 : 750);
-        state.jobTimer = window.setTimeout(pollJob, delay);
+        state.jobTimer = window.setTimeout(pollJob, job.status === "queued" ? 900 : document.hidden ? 2200 : 750);
       } else {
         stopJobPolling();
-        // Conserva el último trabajo en el almacenamiento local para que al
-        // recargar se pueda consultar el resumen mientras el servidor siga vivo.
-        if (previousStatus && previousStatus !== job.status) {
+        if (previousStatus && !TERMINAL_JOB_STATUSES.includes(previousStatus)) {
           if (job.status === "completed") toast("Todas las canciones se procesaron correctamente.", "success", "Trabajo completado");
-          else if (job.status === "completed_with_errors") toast("El trabajo terminó con errores. Puedes reintentar solo las fallidas.", "warning", "Trabajo completado con errores");
+          else if (job.status === "completed_with_errors") toast("El trabajo terminó con errores. Puedes reintentar solo las fallidas.", "warning", "Completado con errores");
           else if (job.status === "cancelled") toast("El trabajo se canceló de forma segura.", "warning", "Trabajo cancelado");
           else if (job.status === "failed") toast("El trabajo no pudo completarse.", "error", "Trabajo fallido");
         }
@@ -1385,6 +1616,7 @@
         toast("El trabajo ya no está disponible (¿se reinició el servidor?).", "warning");
         localStorage.removeItem("ytmw.lastJob");
         stopJobPolling();
+        clearJobView();
         return;
       }
       toast(error.message, "error", "No se pudo consultar el progreso");
@@ -1393,226 +1625,298 @@
       state.jobAbort = null;
     }
   }
-
-  const ITEM_STATUS_LABEL = {
-    pending: "Pendiente",
-    inspecting: "Inspeccionando",
-    downloading: "Descargando",
-    converting: "Convirtiendo",
-    enriching: "Enriqueciendo",
-    tagging: "Etiquetando",
-    validating: "Validando",
-    saving: "Guardando",
-    completed: "Listo",
-    skipped: "Omitida",
-    failed: "Error",
-    cancelled: "Cancelada",
-  };
-
-  function renderJob(job) {
-    setJobPanelVisible();
-    if (state.jobRows.size && state.job && state.job.job_id !== job.job_id) {
-      state.jobRows.clear();
-      $("#jobItemList").replaceChildren();
+  function hydrateItemsFromJob(job) {
+    if (state.items.length && state.playlist) return;
+    const jobConfig = job.config || {};
+    if (state.settings) {
+      const merged = deepClone(state.settings);
+      for (const key of ["audio", "video", "output", "duplicates"]) {
+        if (jobConfig[key] && typeof jobConfig[key] === "object") merged[key] = { ...merged[key], ...jobConfig[key] };
+      }
+      for (const key of ["mode", "profile"]) if (jobConfig[key]) merged[key] = jobConfig[key];
+      state.settings = merged;
+      applySettingsToUI();
+      if (merged.output?.directory) {
+        $("#destinationInput").value = merged.output.directory;
+        checkDestination();
+      }
     }
-    const config = job.config || {};
-    const playlistTitle = config.playlist_title || "Descarga";
-    text($("#jobTitle"), playlistTitle);
-    const itemCount = job.counts?.total || 0;
-    text($("#jobSubtitle"), `${job.summary?.destination || config.output?.directory || ""} · ${itemCount} ${itemCount === 1 ? "elemento" : "elementos"}`);
-    text($("#jobStatus"), job.status_label || job.status);
-    const percent = Math.max(0, Math.min(100, Number(job.progress?.percent) || 0));
-    text($("#jobPercent"), `${Math.round(percent)}%`);
-    $("#jobProgressBar").style.width = `${percent}%`;
-    const indeterminate = Boolean(job.progress?.current_item_indeterminate) && ["running", "cancelling"].includes(job.status);
-    $("#jobProgressTrack").classList.toggle("is-indeterminate", indeterminate);
-    $("#jobProgressTrack").setAttribute("aria-valuenow", String(Math.round(percent)));
-    const current = job.progress?.current_item_title
-      ? `${job.progress.current_item_title}${job.progress.current_stage_label ? ` · ${job.progress.current_stage_label}` : ""}`
-      : job.status === "queued" ? "Esperando turno…" : job.status === "completed" ? "Trabajo finalizado" : job.status_label;
-    text($("#jobCurrent"), current);
+    state.playlist = {
+      title: job.config?.playlist_title || "Trabajo actual",
+      count: job.items.length,
+      returned_count: job.items.length,
+      uploader: "",
+      known_duration: job.items.reduce((sum, item) => sum + (Number(item.duration) || 0), 0),
+      truncated: false,
+    };
+    state.items = job.items.map((item, index) => ({
+      key: item.client_key || `${item.video_id || item.id}:${index}`,
+      video_id: item.video_id || item.id,
+      id: item.id,
+      title: item.title || "Sin título",
+      artist: item.artist || "",
+      channel: item.channel || "",
+      duration: item.duration,
+      thumbnail: item.thumbnail,
+      available: true,
+      availability: "public",
+      index,
+      jobItem: null,
+      previousJobItem: null,
+    }));
+    state.selected = new Set(state.items.map((item) => item.key));
+    renderPlaylist();
+  }
+  function applyJobToItems(job) {
+    const byKey = new Map();
+    const remaining = new Map();
+    for (const jobItem of job.items || []) {
+      const key = jobItem.client_key || `${jobItem.video_id || jobItem.id}:0`;
+      byKey.set(key, jobItem);
+      const video = jobItem.video_id || jobItem.id;
+      if (!remaining.has(video)) remaining.set(video, []);
+      remaining.get(video).push(jobItem);
+    }
+    const assigned = new Set();
+    for (const item of state.items) {
+      item.jobItem = byKey.get(item.key) || null;
+      if (!item.jobItem && item.video_id && remaining.get(item.video_id)?.length) {
+        item.jobItem = remaining.get(item.video_id).shift() || null;
+      }
+      if (item.jobItem) assigned.add(item.jobItem.item_id);
+      item.previousJobItem = state.previousJobItems.get(item.key) || null;
+    }
+    for (const jobItem of job.items || []) {
+      if (assigned.has(jobItem.item_id)) continue;
+      const key = jobItem.client_key || `${jobItem.video_id || jobItem.id}:${state.items.length}`;
+      const item = {
+        key, video_id: jobItem.video_id, id: jobItem.id,
+        title: jobItem.title || "Sin título", artist: jobItem.artist || "",
+        channel: jobItem.channel || "", duration: jobItem.duration,
+        thumbnail: jobItem.thumbnail, available: true, availability: "public",
+        index: state.items.length, jobItem, previousJobItem: null,
+      };
+      state.items.push(item);
+      state.selected.add(key);
+      const row = createTrackRow(item);
+      $("#trackList").appendChild(row);
+      state.rowById.set(key, row);
+      assigned.add(jobItem.item_id);
+    }
+  }
+  function renderJob(job) {
+    if (!job) return;
+    text($("#playlistTitle"), state.playlist?.title || job.config?.playlist_title || "Trabajo actual");
+    updatePlaylistMeta();
+    $("#playlistToolbar").hidden = state.items.length === 0;
+    $("#statusFilterWrap").hidden = false;
+    $("#trackList").hidden = state.items.length === 0;
+    refreshAllRows();
+    updateSelectionControls();
+    applyView();
+    renderWarnings();
+    updateActivity(job);
+    updateSummary();
+    updateDownloadButton();
+    setConfigLocked(ACTIVE_JOB_STATUSES.includes(job.status));
+    const terminal = TERMINAL_JOB_STATUSES.includes(job.status);
+    if (terminal) {
+      showResultStrip(job);
+      if (state.sort === "status") reorderRows();
+    } else {
+      $("#resultStrip").hidden = true;
+    }
+    if (state.followCurrent && job.progress?.current_item_id) {
+      const current = state.items.find((item) => item.jobItem?.item_id === job.progress.current_item_id);
+      if (current && current.jobItem?.item_id !== state.lastFollowedItemId && Date.now() - state.manualScrollAt > 8000) {
+        state.lastFollowedItemId = current.jobItem.item_id;
+        state.rowById.get(current.key)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    }
+  }
+  function updateActivity(job) {
+    const active = ACTIVE_JOB_STATUSES.includes(job.status);
+    const terminal = TERMINAL_JOB_STATUSES.includes(job.status);
+    const progress = job.progress || {};
     const counts = job.counts || {};
-    const failedLabel = (counts.failed || 0) === 1 ? "error" : "errores";
-    const skippedLabel = (counts.skipped || 0) === 1 ? "omitida" : "omitidas";
-    text($("#jobCounts"), `${counts.processed || 0}/${counts.total || 0} procesadas${counts.failed ? ` · ${counts.failed} ${failedLabel}` : ""}${counts.skipped ? ` · ${counts.skipped} ${skippedLabel}` : ""}`);
-    text($("#jobTiming"), "");
-    text($("#jobSpeed"), formatSpeed(job.progress?.download_speed));
-    text($("#jobEta"), job.progress?.eta_seconds != null ? formatEta(job.progress.eta_seconds) : "—");
-    text($("#jobElapsed"), elapsedClock(job.progress?.elapsed_seconds || 0));
-    const active = ["queued", "running", "cancelling"].includes(job.status);
+    $("#activityDock").hidden = terminal;
+    if (terminal) {
+      $("#activityLogsBtn").setAttribute("aria-expanded", "false");
+    }
+    const labels = {
+      queued: "En cola", running: "Procesando playlist", cancelling: "Cancelando",
+      completed: "Trabajo completado", completed_with_errors: "Completado con errores",
+      cancelled: "Trabajo cancelado", failed: "Trabajo fallido",
+    };
+    text($("#activityTitle"), labels[job.status] || "Procesando");
+    const percent = terminal ? 100 : Math.max(0, Math.min(100, Number(progress.percent) || 0));
+    text($("#activityPercent"), `${Math.round(percent)}%`);
+    $("#activityProgressBar").style.width = `${percent}%`;
+    const track = $("#activityProgressTrack");
+    track.classList.toggle("is-indeterminate", active && progress.current_item_percent == null && progress.current_stage !== "queued");
+    track.classList.toggle("is-complete", job.status === "completed");
+    track.classList.toggle("is-error", job.status === "completed_with_errors" || job.status === "failed");
+    track.classList.toggle("is-cancelled", job.status === "cancelled");
+    track.setAttribute("aria-valuenow", String(Math.round(percent)));
+    const pieces = [
+      `${counts.processed || 0}/${counts.total || 0} procesadas`,
+      `${counts.completed || 0} completadas`,
+      `${counts.pending || 0} pendientes`,
+    ];
+    if (counts.failed) pieces.push(`${counts.failed} error${counts.failed === 1 ? "" : "es"}`);
+    if (counts.skipped) pieces.push(`${counts.skipped} omitidas`);
+    if (counts.cancelled) pieces.push(`${counts.cancelled} canceladas`);
+    text($("#activityCounts"), pieces.join(" · "));
+    let current = "";
+    if (active && progress.current_item_title) {
+      current = `${progress.current_item_title}${progress.current_stage_label ? ` · ${progress.current_stage_label}` : ""}`;
+    } else if (terminal) {
+      current = job.status_label || "Finalizado";
+    } else {
+      current = "Esperando turno…";
+    }
+    text($("#activityCurrent"), current);
+    text($("#activitySpeed"), active ? formatSpeed(progress.download_speed) : "—");
+    text($("#activityEta"), active && progress.eta_seconds != null ? formatEta(progress.eta_seconds) : "—");
+    text($("#activityElapsed"), elapsedClock(progress.elapsed_seconds || 0));
     $("#cancelJobBtn").hidden = !active;
     $("#cancelJobBtn").disabled = job.status === "cancelling";
-    const terminal = ["completed", "completed_with_errors", "cancelled", "failed"].includes(job.status);
-    $("#retryFailedBtn").hidden = !(terminal && (counts.failed || 0) > 0);
-    $("#openFolderBtn").hidden = !terminal;
-    $("#exportSummaryBtn").hidden = !terminal;
-    renderJobItems(job);
-    renderSummary(job, terminal);
-    if (terminal) setLogCollapsed(false);
+    $("#activitySummaryBtn").hidden = !terminal;
+    $("#activityLogsBtn").setAttribute("aria-expanded", String(state.logOpen && !$("#logPanel").hidden));
   }
-
-  function ensureJobRow(item) {
-    let row = state.jobRows.get(item.item_id);
-    if (row) return row;
-    row = JOB_TEMPLATE.content.firstElementChild.cloneNode(true);
-    row.dataset.itemId = item.item_id;
-    const img = row.querySelector("img");
-    if (item.thumbnail) {
-      img.src = item.thumbnail;
-      img.addEventListener("error", () => { img.hidden = true; }, { once: true });
-    } else {
-      img.hidden = true;
+  function showResultStrip(job) {
+    const summary = job.summary || {};
+    const counts = job.counts || {};
+    const totalSize = summary.bytes || 0;
+    const files = summary.files?.length || 0;
+    const parts = [`${counts.completed || 0} ${(counts.completed || 0) === 1 ? "completada" : "completadas"}`];
+    if (counts.failed) parts.push(`${counts.failed} ${counts.failed === 1 ? "fallida" : "fallidas"}`);
+    if (counts.skipped) parts.push(`${counts.skipped} ${counts.skipped === 1 ? "omitida" : "omitidas"}`);
+    if (counts.cancelled) parts.push(`${counts.cancelled} ${counts.cancelled === 1 ? "cancelada" : "canceladas"}`);
+    parts.push(`${files} ${files === 1 ? "archivo" : "archivos"}`);
+    parts.push(formatBytes(totalSize));
+    $("#resultStrip").hidden = false;
+    text($("#resultText"), job.status === "completed" ? "Trabajo completado" : job.status === "completed_with_errors" ? "Trabajo completado con errores" : job.status === "cancelled" ? "Trabajo cancelado" : "Trabajo finalizado");
+    text($("#resultMeta"), parts.join(" · "));
+    $("#resultRetryBtn").hidden = !(counts.failed > 0);
+    $("#resultLogsBtn").setAttribute("aria-expanded", String(state.logOpen));
+  }
+  function setConfigLocked(locked) {
+    const selectors = [
+      "#profileSelect", "#modeControl button", "#audioFormat", "#audioQuality", "#sampleRate", "#channels",
+      "#videoContainer", "#videoQuality", "#maxHeight", "#maxFps", "#videoAudioBitrate", "#mp3Quality",
+      "#keepOriginalToggle", "#alsoMp3Toggle", "#allowTranscodeToggle", "#coverToggle", "#enrichToggle",
+      "#organization", "#duplicatePolicy", "#asciiToggle", "#storageSelect", "#destinationInput", "#browseBtn",
+      "#refreshStorageBtn", "#playlistFolderToggle",
+    ];
+    for (const selector of selectors) {
+      for (const node of $$(selector)) node.disabled = locked;
     }
-    $("#jobItemList").appendChild(row);
-    state.jobRows.set(item.item_id, row);
-    return row;
+    if (!locked) $("#playlistFolderToggle").disabled = !state.playlist?.title;
+  }
+  function clearJobView() {
+    stopJobPolling();
+    state.job = null;
+    state.jobId = null;
+    state.previousJobItems = new Map();
+    state.lastJobStatus = null;
+    state.jobWarnings = [];
+    state.logs = [];
+    state.logCursor = 0;
+    state.logOpen = false;
+    localStorage.removeItem("ytmw.lastJob");
+    $("#activityDock").hidden = true;
+    $("#logPanel").hidden = true;
+    $("#resultStrip").hidden = true;
+    state.statusFilter = "all";
+    $("#statusFilterWrap").hidden = true;
+    $("#statusFilter").value = "all";
+    $("#logList").replaceChildren();
+    $("#logEmpty").hidden = false;
+    for (const item of state.items) { item.jobItem = null; item.previousJobItem = null; }
+    refreshAllRows();
+    updateSelectionControls();
+    setConfigLocked(false);
+    setLogOpen(false);
+    updateSummary();
+    updateDownloadButton();
+    updateFinalPathPreview();
+  }
+  function clearJobRowStates() {
+    for (const item of state.items) { item.jobItem = null; item.previousJobItem = null; }
   }
 
-  function renderJobItems(job) {
-    const list = $("#jobItemList");
-    const known = new Set();
+  // --------------------------------------------------------------- result UI
+
+  function summaryWarnings(job) {
+    const values = new Set();
+    if (!state.health?.dependencies?.deno?.available) values.add(DENO_WARNING);
     for (const item of job.items || []) {
-      known.add(item.item_id);
-      const row = ensureJobRow(item);
-      row.querySelector(".job-item-title").textContent = item.title || "Sin título";
-      const status = item.status || "pending";
-      const statusNode = row.querySelector(".job-item-status");
-      statusNode.textContent = ITEM_STATUS_LABEL[status] || status;
-      statusNode.className = `job-item-status ${status}`;
-      const progress = item.progress || {};
-      let stage = progress.current_stage_label || "";
-      if (status === "failed") stage = item.error?.message || "Error";
-      else if (status === "completed") stage = `Listo${describeOutputs(item.outputs)}`;
-      else if (status === "skipped") stage = `${item.message || "Ya existe"}${describeOutputs(item.outputs)}`;
-      else if (status === "cancelled") stage = item.message || "Cancelado";
-      else if (status === "pending") stage = "Pendiente";
-      else if (item.message) stage = item.message;
-      if (status === "downloading" && progress.downloaded_bytes != null) {
-        const downloaded = formatBytes(progress.downloaded_bytes);
-        const total = progress.total_bytes != null ? ` / ${formatBytes(progress.total_bytes)}` : "";
-        stage = `${stage} · ${downloaded}${total}`;
-      }
-      const stageNode = row.querySelector(".job-item-stage");
-      stageNode.textContent = stage;
-      stageNode.title = stage;
-      const mini = row.querySelector(".mini-progress");
-      const miniFill = mini.firstElementChild;
-      let itemPercent = progress.percent;
-      if (["completed", "skipped"].includes(status)) itemPercent = 100;
-      if (itemPercent != null) {
-        mini.classList.remove("is-indeterminate");
-        miniFill.style.width = `${Math.max(0, Math.min(100, itemPercent))}%`;
-      } else {
-        mini.classList.add("is-indeterminate");
-        miniFill.style.width = "";
-      }
-      const percentNode = row.querySelector(".job-item-percent");
-      text(percentNode, itemPercent != null ? `${Math.round(itemPercent)}%` : "");
-      const metaNode = row.querySelector(".job-item-speed");
-      if (status === "downloading" && (progress.speed || progress.eta_seconds != null)) {
-        const pieces = [];
-        if (progress.speed) pieces.push(formatSpeed(progress.speed));
-        if (progress.eta_seconds != null) pieces.push(`ETA ${formatEta(progress.eta_seconds)}`);
-        text(metaNode, pieces.join(" · "));
-      } else if (item.outputs && item.outputs.length) {
-        text(metaNode, formatBytes(item.outputs.reduce((sum, output) => sum + (output.size || 0), 0)));
-      } else {
-        text(metaNode, "");
-      }
-      const errorNode = row.querySelector(".job-item-error");
-      const displayError = ["cancelled", "skipped"].includes(status)
-        ? null
-        : (item.error || (item.warnings && item.warnings.length ? { message: item.warnings.join(" ") } : null));
-      rowsError(errorNode, displayError);
-    }
-    for (const [itemId, row] of state.jobRows.entries()) {
-      if (!known.has(itemId)) {
-        row.remove();
-        state.jobRows.delete(itemId);
+      for (const raw of item.warnings || []) {
+        const friendly = friendlyWarning(raw);
+        if (friendly) values.add(friendly);
       }
     }
-    if (!job.items || !job.items.length) {
-      list.replaceChildren(make("li", "browser-empty", "No hay elementos en este trabajo."));
-    }
+    return [...values];
   }
-
-  function rowsError(node, error) {
-    if (!error || !error.message) {
-      node.hidden = true;
-      node.textContent = "";
-      node.title = "";
-      return;
+  function openSummary() {
+    if (!state.job) return;
+    const job = state.job;
+    const dialog = $("#summaryDialog");
+    const counts = job.counts || {};
+    const stats = [
+      ["Total", counts.total || 0, ""],
+      ["Completadas", counts.completed || 0, "good"],
+      ["Fallidas", counts.failed || 0, "bad"],
+      ["Omitidas", counts.skipped || 0, ""],
+      ["Canceladas", counts.cancelled || 0, ""],
+    ];
+    const statsNode = $("#summaryStats");
+    statsNode.replaceChildren();
+    for (const [label, value, cls] of stats) {
+      const item = make("div", `summary-stat ${cls}`.trim());
+      item.appendChild(make("span", "", label));
+      item.appendChild(make("strong", "", value));
+      statsNode.appendChild(item);
     }
-    node.hidden = false;
-    const prefix = error.code ? "Error" : "Aviso";
-    node.textContent = `${prefix}: ${error.message}`;
-    node.title = error.detail ? `${error.message}\n${error.detail}` : error.message;
-  }
-
-  function renderSummary(job, terminal) {
-    const summary = $("#jobSummary");
-    if (!terminal) {
-      summary.hidden = true;
-      return;
-    }
-    summary.hidden = false;
-    summary.replaceChildren();
-    const block = make("div", "summary-block");
-    block.appendChild(make("h3", "", "Resumen del trabajo"));
-    const completed = job.counts.completed || 0;
-    const failed = job.counts.failed || 0;
-    const skipped = job.counts.skipped || 0;
-    const cancelled = job.counts.cancelled || 0;
-    block.appendChild(make("p", "", `${completed} ${completed === 1 ? "completada" : "completadas"} · ${failed} ${failed === 1 ? "fallida" : "fallidas"} · ${skipped} ${skipped === 1 ? "omitida" : "omitidas"} · ${cancelled} ${cancelled === 1 ? "cancelada" : "canceladas"}`));
-    const path = make("p", "summary-path", job.summary?.destination || "");
-    block.appendChild(path);
-    const copyPath = make("button", "text-button", "");
-    copyPath.type = "button";
-    copyPath.appendChild(icon("copy"));
-    copyPath.appendChild(make("span", "", "Copiar ruta"));
-    copyPath.addEventListener("click", () => copyText(job.summary?.destination || "", "Ruta copiada."));
-    block.appendChild(copyPath);
-    summary.appendChild(block);
-    const files = make("div", "summary-files");
-    const list = job.summary?.files || [];
-    if (!list.length) files.appendChild(make("p", "field-note", "No se generó ningún archivo nuevo."));
-    for (const file of list) {
+    text($("#summaryPath"), job.summary?.destination || job.config?.output?.directory || "—");
+    const filesNode = $("#summaryFiles");
+    filesNode.replaceChildren();
+    const files = job.summary?.files || [];
+    if (!files.length) filesNode.appendChild(make("p", "field-note", "No se generó ningún archivo nuevo."));
+    for (const file of files) {
       const row = make("div", "summary-file");
       row.appendChild(icon("check-circle"));
-      const name = make("span", "", file.path || "");
-      name.title = file.path || "";
-      row.appendChild(name);
+      row.appendChild(make("span", "", file.path || ""));
       row.appendChild(make("small", "", describeFile(file)));
-      files.appendChild(row);
+      filesNode.appendChild(row);
     }
-    summary.appendChild(files);
+    const timings = job.summary?.timings || {};
+    const timingLabels = { downloading: "Descarga", inspecting: "Inspección", enriching: "MusicBrainz", converting: "Conversión", tagging: "Etiquetado", validating: "Validación", saving: "Publicación", pending: "Cola" };
+    const timingText = Object.entries(timings).filter(([, value]) => Number(value) > 0)
+      .map(([stage, value]) => `${timingLabels[stage] || stage}: ${Number(value) < 1 ? "<1 s" : elapsedClock(value)}`).join(" · ");
+    text($("#summaryTimings"), timingText || "Sin medición de etapas.");
+    const warnings = summaryWarnings(job);
+    $("#summaryWarningsSection").hidden = !warnings.length;
+    text($("#summaryWarnings"), warnings.join(" · "));
+    $("#summaryRetryBtn").hidden = !(counts.failed > 0);
+    if (!dialog.open) dialog.showModal();
   }
-
-  function describeOutputs(outputs) {
-    if (!outputs || !outputs.length) return "";
-    const parts = outputs.map((output) => {
-      const rawKind = String(output.kind || output.format || "").toUpperCase();
-      const kind = rawKind === "ORIGINAL" ? "MP4" : rawKind;
-      const details = (output.validation && output.validation.details) || {};
-      if (details.width && details.height) return `${kind} ${details.width}×${details.height}`;
-      if (details.bitrate_kbps) return `${kind} ${Math.round(details.bitrate_kbps)} kbps`;
-      return kind;
-    }).filter(Boolean);
-    return parts.length ? ` · ${parts.join(" · ")}` : "";
+  function exportSummary() {
+    if (!state.job) return;
+    const copy = { exported_at: new Date().toISOString(), ...state.job };
+    delete copy.logs;
+    downloadBlobText(`ytmusic-web-${state.job.job_id.slice(0, 8)}.json`, JSON.stringify(copy, null, 2), "application/json");
+    toast("Resumen exportado.", "success");
   }
-
-  function describeFile(file) {
-    const details = file.details || {};
-    const pieces = [];
-    if (file.kind) pieces.push(String(file.kind).toUpperCase() === "ORIGINAL" ? "MP4" : String(file.kind).toUpperCase());
-    if (details.width && details.height) pieces.push(`${details.width}×${details.height}`);
-    if (details.bitrate_kbps) pieces.push(`${Math.round(details.bitrate_kbps)} kbps`);
-    if (details.sample_rate) pieces.push(`${(Number(details.sample_rate) / 1000).toFixed(1)} kHz`);
-    if (file.cover_embedded) pieces.push("carátula");
-    pieces.push(formatBytes(file.size));
-    return pieces.join(" · ");
+  async function openFolder() {
+    const path = state.job?.summary?.destination || state.job?.config?.output?.directory || state.settings?.output?.directory;
+    if (!path) return;
+    try {
+      await api("/api/storage/open", { method: "POST", body: { path } });
+      toast("Carpeta abierta en el gestor de archivos.", "success");
+    } catch (error) { toast(error.message, "error", "No se pudo abrir la carpeta"); }
   }
-
   async function copyText(value, successMessage = "Copiado.") {
     if (!value) return;
     try {
@@ -1629,9 +1933,19 @@
       area.remove();
     }
   }
-
+  function downloadBlobText(filename, content, type = "text/plain;charset=utf-8") {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   async function cancelJob() {
-    if (!state.jobId || !state.job) return;
+    if (!state.jobId) return;
     const accepted = await confirmAction({
       title: "Cancelar descarga",
       message: "Se terminará el proceso actual y se detendrá la cola. Los archivos ya completados se conservan; los parciales se limpian de forma segura.",
@@ -1644,39 +1958,47 @@
       toast("Cancelación solicitada.", "warning");
       if (state.job) state.job.status = "cancelling";
       updateDownloadButton();
-    } catch (error) {
-      toast(error.message, "error", "No se pudo cancelar");
-    }
+    } catch (error) { toast(error.message, "error", "No se pudo cancelar"); }
   }
-
   async function retryFailed() {
-    if (!state.jobId) return;
+    if (!state.job || !state.jobId) return;
+    const previous = new Map();
+    for (const item of state.items) if (item.jobItem) previous.set(item.key, deepClone(item.jobItem));
     try {
       const data = await api(`/api/jobs/${state.jobId}/retry`, { method: "POST", body: {} });
-      resetJobView();
+      clearJobRowStates();
+      startJob(data.job_id, { previous });
       toast("Reintentando solo las canciones fallidas.", "info");
-      startJob(data.job_id);
-    } catch (error) {
-      toast(error.message, "error", "No se pudo reintentar");
+    } catch (error) { toast(error.message, "error", "No se pudo reintentar"); }
+  }
+  function newDownload() {
+    if (activeJob()) return;
+    clearJobView();
+    toast("Puedes ajustar la configuración y descargar de nuevo.", "info");
+  }
+
+  // -------------------------------------------------------------------- logs
+
+  function setLogOpen(open) {
+    state.logOpen = Boolean(open);
+    $("#logPanel").hidden = !state.logOpen;
+    $("#activityLogsBtn").setAttribute("aria-expanded", String(state.logOpen));
+    $("#logToggle").setAttribute("aria-expanded", String(state.logOpen));
+    const use = $("#logChevron use");
+    if (use) use.setAttribute("href", state.logOpen ? "#i-chevron-down" : "#i-chevron-right");
+    const resultLogs = $("#resultLogsBtn");
+    if (resultLogs) resultLogs.setAttribute("aria-expanded", String(state.logOpen));
+    if (state.logOpen) {
+      const body = $("#logBody");
+      body.scrollTop = body.scrollHeight;
     }
   }
-
-  // ---------------------------------------------------------------- logs
-
-  function setLogCollapsed(collapsed) {
-    $("#logBody").hidden = collapsed;
-    $("#logToggle").setAttribute("aria-expanded", String(!collapsed));
-    const chevron = $("#logChevron use");
-    if (chevron) chevron.setAttribute("href", collapsed ? "#i-chevron-right" : "#i-chevron-down");
-  }
-
   function logMatchesLevel(level) {
     if (state.logLevel === "ALL") return true;
     if (state.logLevel === "WARNING") return ["WARNING", "ERROR"].includes(level);
     if (state.logLevel === "ERROR") return level === "ERROR";
     return level === state.logLevel;
   }
-
   function appendLogs(logData) {
     if (!logData) return;
     if (logData.truncated) {
@@ -1702,109 +2024,61 @@
     list.appendChild(fragment);
     while (state.logs.length > 4000) {
       state.logs.shift();
-      if (list.firstElementChild) list.firstElementChild.remove();
+      list.firstElementChild?.remove();
     }
-    while (list.children.length > 1600) list.firstElementChild.remove();
+    while (list.children.length > 1600) list.firstElementChild?.remove();
     if (logData.next_cursor != null) state.logCursor = logData.next_cursor;
     $("#logEmpty").hidden = list.children.length > 0;
     updateLogCounter();
-    if ($("#logAutoscroll").checked) {
+    if (state.logOpen && $("#logAutoscroll").checked) {
       const body = $("#logBody");
       body.scrollTop = body.scrollHeight;
     }
   }
-
   function updateLogCounter() {
-    text($("#logCounter"), state.logs.length);
-  }
-
-  function applyLogFilter(level) {
-    state.logLevel = level;
-    $$("#logFilters .chip").forEach((chip) => chip.classList.toggle("is-active", chip.dataset.level === level));
-    $$("#logList .log-entry").forEach((row) => {
-      row.classList.toggle("is-hidden", !logMatchesLevel(row.dataset.level));
-    });
     const visible = state.logs.filter((entry) => logMatchesLevel(entry.level)).length;
     text($("#logCounter"), visible);
   }
-
+  function applyLogFilter(level) {
+    state.logLevel = level;
+    $$("#logFilters .chip").forEach((chip) => chip.classList.toggle("is-active", chip.dataset.level === level));
+    $$("#logList .log-entry").forEach((row) => row.classList.toggle("is-hidden", !logMatchesLevel(row.dataset.level)));
+    updateLogCounter();
+  }
   function visibleLogText() {
-    return state.logs
-      .filter((entry) => logMatchesLevel(entry.level))
-      .map((entry) => `[${logTime(entry.ts)}] ${entry.level} ${entry.message}`)
-      .join("\n");
+    return state.logs.filter((entry) => logMatchesLevel(entry.level))
+      .map((entry) => `[${logTime(entry.ts)}] ${entry.level} ${entry.message}`).join("\n");
   }
 
-  function downloadBlobText(filename, content, type = "text/plain;charset=utf-8") {
-    const blob = new Blob([content], { type });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // ----------------------------------------------------------------- download
+
+  function setDownloadBusy(busy) {
+    $("#downloadBtn").disabled = busy;
   }
-
-  function exportSummary() {
-    if (!state.job) return;
-    const copy = { exported_at: new Date().toISOString(), ...state.job };
-    delete copy.logs;
-    downloadBlobText(`ytmusic-web-${state.job.job_id.slice(0, 8)}.json`, JSON.stringify(copy, null, 2), "application/json");
-    toast("Resumen exportado.", "success");
-  }
-
-  // ---------------------------------------------------------------- download
-
   async function beginDownload() {
-    if (!state.settings) return;
-    if (state.job && ["queued", "running", "cancelling"].includes(state.job.status)) {
-      toast("Espera a que termine el trabajo actual.", "warning");
-      return;
-    }
+    if (!state.settings || hasJob()) return;
     syncSettingsFromUI(false);
-    const estimate = estimateSelected();
-    if (!state.items.length) {
-      toast("Analiza una playlist antes de descargar.", "warning");
-      return;
-    }
-    if (!state.selected.size) {
-      toast("Selecciona al menos una canción.", "warning");
-      return;
-    }
-    if (!state.engineReady) {
-      toast("Faltan dependencias obligatorias para descargar.", "error");
-      return;
-    }
+    if (!state.items.length) { toast("Analiza una playlist antes de descargar.", "warning"); return; }
+    if (!state.selected.size) { toast("Selecciona al menos una canción.", "warning"); return; }
+    if (!state.engineReady) { toast("Faltan dependencias obligatorias para descargar.", "error"); return; }
     await checkDestination();
-    if (!state.destination.valid) {
-      toast("Revisa la carpeta de destino antes de descargar.", "error");
-      return;
-    }
-    let confirmedReplace = false;
+    if (!state.destination.valid) { toast("Revisa la carpeta de destino antes de descargar.", "error"); return; }
+    let confirmReplace = false;
     if (state.settings.duplicates.policy === "replace") {
-      confirmedReplace = await confirmAction({
+      confirmReplace = await confirmAction({
         title: "Reemplazar archivos existentes",
         message: `Se sobrescribirán archivos con el mismo nombre en:\n${state.settings.output.directory}\n\nEsta acción no se puede deshacer. ¿Continuar?`,
         accept: "Reemplazar y descargar",
         danger: true,
       });
-      if (!confirmedReplace) return;
+      if (!confirmReplace) return;
     }
-    const button = $("#downloadBtn");
-    button.disabled = true;
+    const estimate = estimateSelected();
     const payload = {
       items: estimate.items.map((item) => ({
-        id: item.video_id || item.id,
-        video_id: item.video_id || item.id,
-        title: item.title,
-        artist: item.artist,
-        channel: item.channel,
-        url: item.url,
-        duration: item.duration,
-        thumbnail: item.thumbnail,
-        available: item.available,
+        client_key: item.key, id: item.video_id || item.id, video_id: item.video_id || item.id,
+        title: item.title, artist: item.artist, channel: item.channel, url: item.url,
+        duration: item.duration, thumbnail: item.thumbnail, available: item.available,
       })),
       mode: state.settings.mode,
       profile: state.settings.profile,
@@ -1813,86 +2087,135 @@
       video: state.settings.video,
       output: state.settings.output,
       duplicates: state.settings.duplicates,
-      confirm_replace: confirmedReplace,
+      confirm_replace: confirmReplace,
     };
+    setDownloadBusy(true);
     try {
       await savePreferences(settingsPayload(), true);
       const data = await api("/api/jobs", { method: "POST", body: payload });
-      resetJobView();
-      toast(`${data.items} canción(es) en cola.`, "info", "Trabajo creado");
+      clearJobRowStates();
       startJob(data.job_id);
+      toast(`${data.items} canción(es) en cola.`, "info", "Trabajo creado");
     } catch (error) {
       toast(error.message, "error", "No se pudo crear el trabajo");
-      if (error.details && error.details.estimate) {
-        console.warn("Estimación del servidor", error.details.estimate);
-      }
+      setDownloadBusy(false);
       updateDownloadButton();
     }
   }
 
-  // ---------------------------------------------------------------- events
+  // ------------------------------------------------------------------ events
 
   function bindEvents() {
     $("#themeToggle").addEventListener("click", cycleTheme);
-    $("#inspectForm").addEventListener("submit", analyzeUrl);
-    $("#urlInput").addEventListener("input", () => {
-      $("#clearUrlBtn").hidden = !$("#urlInput").value;
+    $("#settingsBtn").addEventListener("click", () => {
+      $("#configPanel")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      $("#profileSelect")?.focus({ preventScroll: true });
     });
+    $("#engineStatus").addEventListener("click", openDiagnostics);
+    $("#inspectForm").addEventListener("submit", analyzeUrl);
+    $("#urlInput").addEventListener("input", () => { $("#clearUrlBtn").hidden = !$("#urlInput").value; });
     $("#clearUrlBtn").addEventListener("click", () => {
       $("#urlInput").value = "";
       $("#clearUrlBtn").hidden = true;
       $("#urlInput").focus();
     });
+    $("#pasteUrlBtn").addEventListener("click", async () => {
+      try {
+        const value = await navigator.clipboard.readText();
+        if (!value) { toast("El portapapeles está vacío.", "warning"); return; }
+        $("#urlInput").value = value.trim();
+        $("#clearUrlBtn").hidden = false;
+        $("#urlInput").focus();
+      } catch (error) {
+        toast("El navegador no permitió leer el portapapeles.", "warning");
+      }
+    });
     $("#cancelInspectBtn").addEventListener("click", cancelInspection);
 
     $("#searchInput").addEventListener("input", () => {
       window.clearTimeout(state.filterTimer);
-      state.filterTimer = window.setTimeout(applyFilter, 120);
+      state.filterTimer = window.setTimeout(() => {
+        state.filter = normalizeSearch($("#searchInput").value);
+        applyView();
+      }, 110);
     });
-    $("#selectVisibleBtn").addEventListener("click", selectVisible);
     $("#clearFilterBtn").addEventListener("click", () => {
       $("#searchInput").value = "";
-      applyFilter();
+      state.filter = "";
+      applyView();
       $("#searchInput").focus();
     });
-    $$("[data-select]").forEach((button) => {
-      button.addEventListener("click", () => setSelection(button.dataset.select));
+    $("#selectVisibleBtn").addEventListener("click", selectVisible);
+    $$("[data-select]").forEach((button) => button.addEventListener("click", () => setSelection(button.dataset.select)));
+    $("#sortSelect").addEventListener("change", () => {
+      state.sort = $("#sortSelect").value;
+      localStorage.setItem(SORT_KEY, state.sort);
+      reorderRows();
+      applyView();
+    });
+    $("#statusFilter").addEventListener("change", () => {
+      state.statusFilter = $("#statusFilter").value;
+      applyView();
+    });
+    $("#followCurrentBtn").addEventListener("click", () => {
+      state.followCurrent = !state.followCurrent;
+      localStorage.setItem(FOLLOW_KEY, state.followCurrent ? "1" : "0");
+      $("#followCurrentBtn").setAttribute("aria-pressed", String(state.followCurrent));
+      if (state.followCurrent) state.manualScrollAt = 0;
+    });
+    $("#densityToggle").addEventListener("click", () => {
+      state.density = state.density === "compact" ? "normal" : "compact";
+      document.documentElement.dataset.density = state.density;
+      localStorage.setItem(DENSITY_KEY, state.density);
+      $("#densityToggle").setAttribute("aria-pressed", String(state.density === "compact"));
     });
     $("#trackList").addEventListener("click", (event) => {
       const row = event.target.closest(".track-row");
-      if (row) toggleItem(row.dataset.key);
+      if (!row) return;
+      if (hasJob()) {
+        if (state.job && itemJobView(state.items.find((item) => item.key === row.dataset.key) || {})?.status === "failed") openSummary();
+        return;
+      }
+      toggleItem(row.dataset.key);
     });
     $("#trackList").addEventListener("keydown", handleTrackKeydown);
     $("#trackList").addEventListener("focusin", (event) => {
       const row = event.target.closest(".track-row");
-      if (row) {
-        state.focusedKey = row.dataset.key;
-        for (const entry of state.rowById.values()) entry.tabIndex = entry === row ? 0 : -1;
-      }
+      if (!row) return;
+      state.focusedKey = row.dataset.key;
+      for (const entry of state.rowById.values()) entry.tabIndex = entry === row ? 0 : -1;
     });
+    $("#playlistScroll").addEventListener("wheel", () => { state.manualScrollAt = Date.now(); }, { passive: true });
+    $("#playlistScroll").addEventListener("touchmove", () => { state.manualScrollAt = Date.now(); }, { passive: true });
 
-    $$("#modeControl button").forEach((button) => {
-      button.addEventListener("click", () => setMode(button.dataset.mode));
-    });
+    $("#profileSelect").addEventListener("change", () => applyProfile($("#profileSelect").value));
+    $("#profileInfoBtn").addEventListener("click", () => toast("Los perfiles rellenan los controles. Puedes ajustar cualquier opción después.", "info", "Perfiles rápidos"));
+    $$("#modeControl button").forEach((button) => button.addEventListener("click", () => setMode(button.dataset.mode)));
     const configIds = [
-      "audioFormat", "audioQuality", "sampleRate", "channels", "coverToggle", "enrichToggle",
-      "videoContainer", "videoQuality", "maxHeight", "maxFps", "videoAudioBitrate",
-      "keepOriginalToggle", "alsoMp3Toggle", "allowTranscodeToggle", "organization",
-      "asciiToggle", "duplicatePolicy",
+      "audioFormat", "audioQuality", "sampleRate", "channels", "mp3Quality", "coverToggle", "enrichToggle",
+      "videoContainer", "videoQuality", "maxHeight", "maxFps", "videoAudioBitrate", "keepOriginalToggle",
+      "alsoMp3Toggle", "allowTranscodeToggle", "organization", "asciiToggle", "duplicatePolicy",
     ];
     for (const id of configIds) {
       const element = $(`#${id}`);
       if (!element) continue;
       element.addEventListener("change", () => {
-        syncSettingsFromUI();
+        if (id === "organization") {
+          if (element.value === "playlist") $("#playlistFolderToggle").checked = true;
+          else { state.previousOrganization = element.value; $("#playlistFolderToggle").checked = false; }
+        }
+        syncSettingsFromUI(true);
         updateFormatControls();
         updateSummary();
         updateDownloadButton();
-        if (id === "duplicatePolicy" && element.value === "replace") {
-          toast("Se pedirá confirmación antes de sobrescribir archivos.", "warning");
-        }
+        if (id === "duplicatePolicy" && element.value === "replace") toast("Se pedirá confirmación antes de sobrescribir archivos.", "warning");
       });
     }
+    $("#playlistFolderToggle").addEventListener("change", () => {
+      setPlaylistFolder($("#playlistFolderToggle").checked);
+      syncSettingsFromUI(false);
+      savePreferences(settingsPayload(), true);
+    });
     $("#destinationInput").addEventListener("input", () => {
       state.destination.valid = false;
       updateDestinationSelect();
@@ -1905,11 +2228,7 @@
     });
     $("#storageSelect").addEventListener("change", () => {
       const value = $("#storageSelect").value;
-      if (value === "__custom__") {
-        $("#destinationInput").focus();
-        $("#destinationInput").select();
-        return;
-      }
+      if (value === "__custom__") { $("#destinationInput").focus(); $("#destinationInput").select(); return; }
       $("#destinationInput").value = value;
       state.destination.valid = false;
       updateDownloadButton();
@@ -1918,44 +2237,40 @@
     });
     $("#refreshStorageBtn").addEventListener("click", () => refreshStorage(true));
     $("#browseBtn").addEventListener("click", openBrowser);
+    $("#advancedConfig").addEventListener("toggle", () => {
+      localStorage.setItem(ADVANCED_KEY, $("#advancedConfig").open ? "1" : "0");
+      updateFormatControls();
+    });
 
     $("#downloadBtn").addEventListener("click", beginDownload);
     $("#cancelJobBtn").addEventListener("click", cancelJob);
-    $("#retryFailedBtn").addEventListener("click", retryFailed);
-    $("#openFolderBtn").addEventListener("click", async () => {
-      const path = state.job?.summary?.destination || state.job?.config?.output?.directory;
-      if (!path) return;
-      try {
-        await api("/api/storage/open", { method: "POST", body: { path } });
-        toast("Carpeta abierta en el gestor de archivos.", "success");
-      } catch (error) {
-        toast(error.message, "error", "No se pudo abrir la carpeta");
-      }
-    });
-    $("#exportSummaryBtn").addEventListener("click", exportSummary);
+    $("#resultSummaryBtn").addEventListener("click", openSummary);
+    $("#resultOpenFolderBtn").addEventListener("click", openFolder);
+    $("#resultRetryBtn").addEventListener("click", retryFailed);
+    $("#resultNewBtn").addEventListener("click", newDownload);
+    $("#resultLogsBtn").addEventListener("click", () => setLogOpen(!state.logOpen));
+    $("#activitySummaryBtn").addEventListener("click", openSummary);
+    $("#activityLogsBtn").addEventListener("click", () => setLogOpen(!state.logOpen));
+    $("#logToggle").addEventListener("click", () => setLogOpen(false));
 
-    $("#logToggle").addEventListener("click", () => {
-      const expanded = $("#logToggle").getAttribute("aria-expanded") === "true";
-      setLogCollapsed(expanded);
-    });
-    $$("#logFilters .chip").forEach((chip) => {
-      chip.addEventListener("click", () => applyLogFilter(chip.dataset.level));
-    });
+    $$("#logFilters .chip").forEach((chip) => chip.addEventListener("click", () => applyLogFilter(chip.dataset.level)));
     $("#copyLogsBtn").addEventListener("click", () => copyText(visibleLogText(), "Registro copiado."));
     $("#exportLogsBtn").addEventListener("click", () => {
       const content = visibleLogText();
-      if (!content) {
-        toast("No hay líneas para exportar con el filtro actual.", "warning");
-        return;
-      }
-      downloadBlobText(`ytmusic-web-log-${state.job ? state.job.job_id.slice(0, 8) : "local"}.txt`, `${content}\n`);
+      if (!content) { toast("No hay líneas para exportar con el filtro actual.", "warning"); return; }
+      downloadBlobText(`ytmusic-web-log-${state.jobId?.slice(0, 8) || "local"}.txt`, `${content}\n`);
     });
+
+    $("#summaryCloseBtn").addEventListener("click", () => $("#summaryDialog").close());
+    $("#summaryExportBtn").addEventListener("click", exportSummary);
+    $("#summaryCopyPathBtn").addEventListener("click", () => copyText(state.job?.summary?.destination || state.job?.config?.output?.directory || "", "Ruta copiada."));
+    $("#summaryOpenFolderBtn").addEventListener("click", openFolder);
+    $("#summaryRetryBtn").addEventListener("click", retryFailed);
+    $("#summaryNewBtn").addEventListener("click", () => { $("#summaryDialog").close(); newDownload(); });
 
     $("#browserCloseBtn").addEventListener("click", () => $("#browserDialog").close());
     $("#browseCancelBtn").addEventListener("click", () => $("#browserDialog").close());
-    $("#browseUpBtn").addEventListener("click", () => {
-      if (state.browse.parent) loadBrowse(state.browse.parent);
-    });
+    $("#browseUpBtn").addEventListener("click", () => { if (state.browse.parent) loadBrowse(state.browse.parent); });
     $("#browseSelectBtn").addEventListener("click", () => {
       if (!state.browse.path) return;
       $("#destinationInput").value = state.browse.path;
@@ -1965,139 +2280,97 @@
       checkDestination(true);
     });
     $("#createFolderBtn").addEventListener("click", createFolderInBrowser);
-    $("#newFolderName").addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        createFolderInBrowser();
-      }
-    });
-    $("#browserDialog").addEventListener("close", () => {
-      state.browse.busy = false;
-    });
+    $("#newFolderName").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); createFolderInBrowser(); } });
 
     $("#confirmAccept").addEventListener("click", () => settleConfirm(true));
     $("#confirmCancel").addEventListener("click", () => settleConfirm(false));
-    $("#confirmDialog").addEventListener("cancel", (event) => {
-      event.preventDefault();
-      settleConfirm(false);
-    });
-    $("#profileInfoBtn").addEventListener("click", () => {
-      toast("Los perfiles rellenan los controles; después puedes ajustar cualquier opción antes de descargar.", "info", "Perfiles rápidos");
-    });
+    $("#confirmDialog").addEventListener("cancel", (event) => { event.preventDefault(); settleConfirm(false); });
 
+    $("#diagnosticsCloseBtn").addEventListener("click", () => $("#diagnosticsDialog").close());
+    $("#diagnosticsRefreshBtn").addEventListener("click", refreshDiagnostics);
+    $("#diagnosticsCopyBtn").addEventListener("click", () => copyText(diagnosticsText(), "Diagnóstico copiado."));
+
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => { if (state.health) renderEngine(); }, 150);
+    });
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && state.jobId && state.job && ["queued", "running", "cancelling"].includes(state.job.status)) {
+      if (!document.hidden && state.jobId && activeJob()) {
         window.clearTimeout(state.jobTimer);
         pollJob();
       }
     });
-
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && $("#browserDialog").open) $("#browserDialog").close();
     });
   }
 
-  // ---------------------------------------------------------------- boot
+  // -------------------------------------------------------------------- boot
 
+  function configureInitialControls() {
+    document.documentElement.dataset.density = state.density;
+    $("#densityToggle").setAttribute("aria-pressed", String(state.density === "compact"));
+    $("#followCurrentBtn").setAttribute("aria-pressed", String(state.followCurrent));
+    $("#sortSelect").value = state.sort;
+    $("#advancedConfig").open = localStorage.getItem(ADVANCED_KEY) === "1";
+    if (!navigator.clipboard?.readText) $("#pasteUrlBtn").hidden = true;
+  }
+  function fallbackSettings() {
+    return {
+      theme: "dark", profile: "car_audio", mode: "audio",
+      audio: { format: "mp3", quality: "320k", sample_rate: 44100, channels: 2, cover: true, enrich: false },
+      video: { container: "avi", max_height: 720, max_fps: 30, quality: 4, audio_bitrate: "192k", keep_original: false, also_mp3: false, allow_transcode: false },
+      output: { directory: `${state.env?.home || "~"}/Music`, organization: "flat", ascii_names: false },
+      duplicates: { policy: "skip" },
+      inspection: { max_entries: 500, timeout: 120 },
+    };
+  }
   async function loadInitialData() {
     const results = await Promise.allSettled([
-      api("/api/health"),
-      api("/api/env"),
-      api("/api/settings"),
-      api("/api/profiles"),
+      api("/api/health"), api("/api/env"), api("/api/settings"), api("/api/profiles"),
     ]);
-    if (results[0].status === "fulfilled") {
-      state.health = results[0].value;
-      renderEngine();
-    } else {
-      toast(results[0].reason?.message || "No se pudo consultar el estado del motor.", "error");
-    }
-    if (results[1].status === "fulfilled") {
-      state.env = results[1].value;
-    } else {
-      toast(results[1].reason?.message || "No se pudo consultar el entorno.", "error");
-    }
+    if (results[0].status === "fulfilled") state.health = results[0].value;
+    else toast(results[0].reason?.message || "No se pudo consultar el motor.", "error");
+    if (results[1].status === "fulfilled") state.env = results[1].value;
+    else toast(results[1].reason?.message || "No se pudo consultar el entorno.", "error");
     if (results[2].status === "fulfilled") {
       state.settings = results[2].value;
-      if (!localStorage.getItem("ytmw.theme") && state.settings.theme) {
-        state.themeMode = state.settings.theme;
-        applyTheme();
-      }
+      if (!localStorage.getItem("ytmw.theme") && state.settings.theme) { state.themeMode = state.settings.theme; applyTheme(); }
       state.settings.theme = state.themeMode;
     } else {
+      state.settings = fallbackSettings();
       toast(results[2].reason?.message || "No se pudieron cargar las preferencias.", "error");
-      state.settings = {
-        theme: "dark", profile: "car_audio", mode: "audio",
-        audio: { format: "mp3", quality: "320k", sample_rate: 44100, channels: 2, cover: true, enrich: false },
-        video: { container: "avi", max_height: 720, max_fps: 30, quality: 4, audio_bitrate: "192k", keep_original: false, also_mp3: false, allow_transcode: false },
-        output: { directory: (state.env && state.env.default_output) || "~/Music", organization: "flat", ascii_names: false },
-        duplicates: { policy: "skip" },
-        inspection: { max_entries: 500, timeout: 120 },
-      };
     }
-    if (results[3].status === "fulfilled") {
-      state.profiles = results[3].value.profiles || [];
-    } else {
-      state.profiles = [];
-    }
-    if (state.settings && state.profiles.length && !state.profiles.some((profile) => profile.id === state.settings.profile)) {
-      state.settings.profile = "custom";
-    }
-    renderProfiles();
-    if (state.settings) {
-      applySettingsToUI();
-      if (state.env && state.env.default_output && !state.settings.output.directory) {
-        state.settings.output.directory = state.env.default_output;
-        $("#destinationInput").value = state.env.default_output;
-      }
-    }
-    refreshStorageSelect();
+    if (results[3].status === "fulfilled") state.profiles = results[3].value.profiles || [];
+    if (state.profiles.length && !state.profiles.some((profile) => profile.id === state.settings.profile)) state.settings.profile = "custom";
+    renderProfileOptions();
+    applySettingsToUI();
+    $("#destinationInput").value = $("#destinationInput").value || state.settings.output.directory;
     await checkDestination();
+    renderEngine();
     updateSummary();
     updateDownloadButton();
-    if (state.env && state.env.archive) {
-      // Solo información de diagnóstico; no se muestra como resultado de una descarga.
-      const total = state.env.archive.existing_files || 0;
-      if (total > 0) console.info(`Historial local: ${total} archivos validados.`);
-    }
-    await loadActiveJob();
+    await loadLastJob();
   }
-
-  async function loadActiveJob() {
+  async function loadLastJob() {
     try {
       const data = await api("/api/jobs?limit=40");
-      const active = (data.jobs || []).find((job) => ["queued", "running", "cancelling"].includes(job.status));
-      if (active) {
-        startJob(active.job_id);
-        return;
-      }
+      const active = (data.jobs || []).find((job) => ACTIVE_JOB_STATUSES.includes(job.status));
       const lastId = localStorage.getItem("ytmw.lastJob");
-      if (lastId) {
-        const last = (data.jobs || []).find((job) => job.job_id === lastId);
-        if (last) {
-          state.jobId = lastId;
-          setJobPanelVisible();
-          pollJob();
-        } else {
-          localStorage.removeItem("ytmw.lastJob");
-        }
-      }
+      const id = active?.job_id || ((data.jobs || []).some((job) => job.job_id === lastId) ? lastId : null);
+      if (id) startJob(id);
+      else localStorage.removeItem("ytmw.lastJob");
     } catch (error) {
       console.warn("No se pudo recuperar el trabajo activo", error);
     }
   }
-
   async function init() {
-    if (APP_VERSION) text($("#appVersion"), `v${APP_VERSION}`);
     initTheme();
+    configureInitialControls();
     bindEvents();
-    renderProfileSelection();
-    try {
-      await loadInitialData();
-    } catch (error) {
-      console.error(error);
-      toast(error.message || "Fallo al iniciar la interfaz.", "error", "Error de inicio");
-    }
+    try { await loadInitialData(); }
+    catch (error) { console.error(error); toast(error.message || "Fallo al iniciar la interfaz.", "error", "Error de inicio"); }
   }
 
   init();

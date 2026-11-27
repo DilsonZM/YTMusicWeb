@@ -1,7 +1,17 @@
 # Roadmap
 
 Este documento describe direcciones posibles; no es una promesa de entrega. La
-versión estable actual es **1.0.0**.
+versión estable actual es **1.1.0**.
+
+## Completado en 1.1.0
+
+- Rediseño compacto y responsive con lista única, densidad, destino fijo, barra de
+  actividad, registro plegable, resumen y diagnóstico del motor.
+- Avisos de yt-dlp/Deno agrupados; estados semánticos y sin barras rojas en
+  canciones completadas.
+- `client_key`, tiempos por etapa, detección local de Deno y guía `docs/DENO.md`.
+- Pruebas de UI en 1366×768, 1280×600, 1920×1080, tablet y móvil; listas de 53,
+  100, 500 y 1000 filas, y 131 tests automatizados.
 
 ## Completado en 1.0.0
 
@@ -25,7 +35,7 @@ versión estable actual es **1.0.0**.
 
 ### 2. Robustez del entorno YouTube
 
-- Detectar y guiar la instalación opcional de `deno`.
+- Mantener actualizada la guía de Deno/EJS y los mensajes ante cambios de YouTube.
 - Mejorar mensajes ante cambios de extracción o retos de YouTube.
 - Evaluar cookies explícitas para contenido autorizado que las requiera, sin
   almacenar credenciales en la web.

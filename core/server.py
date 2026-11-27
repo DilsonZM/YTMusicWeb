@@ -7,6 +7,7 @@ import json
 import logging
 import mimetypes
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -124,7 +125,13 @@ def _item_from_payload(raw: object, index: int) -> dict[str, Any]:
     thumbnail = raw.get("thumbnail")
     if not isinstance(thumbnail, str) or not thumbnail.startswith(("https://", "http://")) or len(thumbnail) > 2048:
         thumbnail = None
+    client_key = raw.get("client_key")
+    if not isinstance(client_key, str) or not client_key.strip():
+        client_key = f"{video_id}:{index}"
+    else:
+        client_key = re.sub(r"[^A-Za-z0-9_.:-]", "", client_key.strip())[:120] or f"{video_id}:{index}"
     return {
+        "client_key": client_key,
         "id": video_id,
         "video_id": video_id,
         "title": _safe_text(raw.get("title") or "Sin título", limit=500),
@@ -204,6 +211,9 @@ class Application:
                 ("ffmpeg", "ffmpeg", "ffmpeg"),
                 ("ffprobe", "ffprobe", "ffprobe"),
                 ("deno", "deno", "deno"),
+                ("node", "node", "node"),
+                ("bun", "bun", "bun"),
+                ("quickjs", "qjs", "quickjs"),
                 ("xdg_open", "xdg-open", None),
             ]
             deps: dict[str, Any] = {}
@@ -233,16 +243,41 @@ class Application:
                 }
             except Exception:
                 deps["mutagen"] = {"name": "mutagen", "available": False, "version": None}
-            deps["node"] = {
-                "name": "node",
-                "available": bool(shutil.which("node")),
-                "version": command_version(shutil.which("node") or "") if shutil.which("node") else None,
-            }
             self._deps = deps
             return deps
 
-    def health(self) -> dict[str, Any]:
-        deps = self.dependencies()
+    def diagnostics(self, deps: dict[str, Any] | None = None) -> dict[str, Any]:
+        deps = deps or self.dependencies(refresh=True)
+        warnings: list[str] = []
+        required = ("yt_dlp", "ffmpeg", "ffprobe")
+        missing = [deps[key]["name"] for key in required if not deps[key]["available"]]
+        if missing:
+            warnings.append("Faltan dependencias obligatorias: " + ", ".join(missing) + ".")
+        if not deps.get("deno", {}).get("available"):
+            if deps.get("node", {}).get("available"):
+                warnings.append(
+                    "Deno no está instalado. Node está disponible, pero yt-dlp no lo usa "
+                    "por defecto; algunas calidades de YouTube pueden faltar."
+                )
+            else:
+                warnings.append(
+                    "No hay Deno ni otro runtime JavaScript habilitado. Algunas calidades "
+                    "de YouTube pueden faltar hasta instalar uno compatible."
+                )
+        if not deps.get("xdg_open", {}).get("available"):
+            warnings.append("xdg-open no está disponible; el botón Abrir carpeta no funcionará.")
+        return {
+            "python": sys.version.split()[0],
+            "platform": platform.platform(),
+            "architecture": platform.machine(),
+            "warnings": warnings,
+            "js_runtimes": {
+                key: deps[key] for key in ("deno", "node", "bun", "quickjs") if key in deps
+            },
+        }
+
+    def health(self, refresh: bool = False) -> dict[str, Any]:
+        deps = self.dependencies(refresh=refresh)
         required = ("yt_dlp", "ffmpeg", "ffprobe")
         ok = all(deps[key]["available"] for key in required)
         return {
@@ -252,6 +287,7 @@ class Application:
             "status": "ok" if ok else "degraded",
             "ok": ok,
             "dependencies": deps,
+            "diagnostics": self.diagnostics(deps=deps),
             "uptime_seconds": int(time.time() - self.start_ts),
             "server_time": _now_iso(),
             "port": self.port,
@@ -562,7 +598,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             raise ApiError(405, "METHOD_NOT_ALLOWED", "Método no permitido.")
 
         if path == "/api/health" and method == "GET":
-            self._send_ok(self.app.health())
+            refresh = (query.get("refresh") or ["0"])[0] not in ("", "0", "false", "no")
+            self._send_ok(self.app.health(refresh=refresh))
             return
         if path == "/api/env" and method == "GET":
             self._send_ok(self.app.env())
@@ -906,6 +943,24 @@ def _configure_logging(debug: bool) -> None:
         pass
 
 
+def _add_user_runtime_paths(home: Path | None = None) -> None:
+    """Añade rutas de instalación local (Deno) sin depender del shell.
+
+    El instalador oficial de Deno coloca el binario en ``~/.deno/bin``. Los
+    lanzadores gráficos y algunos servicios no heredan esa ruta del perfil del
+    usuario, así que la app la añade a su propio PATH antes de detectar
+    dependencias y de ejecutar yt-dlp. No instala nada ni modifica archivos del
+    sistema.
+    """
+    base = home or Path.home()
+    directory = base / ".deno" / "bin"
+    if not (directory / "deno").is_file():
+        return
+    parts = [part for part in os.environ.get("PATH", "").split(os.pathsep) if part]
+    if str(directory) not in parts:
+        os.environ["PATH"] = os.pathsep.join([str(directory), *parts])
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
@@ -928,6 +983,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.port < 1024 and os.geteuid() != 0:
         print("aviso: los puertos <1024 pueden requerir privilegios; usando el puerto indicado.", file=sys.stderr)
 
+    _add_user_runtime_paths()
     app = Application(port=args.port)
     if args.check_deps:
         health = app.health()

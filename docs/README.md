@@ -1,6 +1,6 @@
 # Documentación de YTMusic Web
 
-Documentación técnica de la versión **1.0.0**. Para instalación y uso rápido consulta
+Documentación técnica de la versión **1.1.0**. Para instalación y uso rápido consulta
 el [README principal](../README.md).
 
 ## Índice
@@ -11,7 +11,8 @@ el [README principal](../README.md).
 | [API.md](API.md) | Integradores | Contratos REST/JSON, autenticación, ejemplos, errores y límites |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Usuarios y hardware | MP3, AVI, MP4, FAT32, nombres y procedimiento para SoundStream |
 | [TESTING.md](TESTING.md) | Desarrolladores y QA | Suite, evidencia FFprobe, jobs reales, UI y pendientes físicos |
-| [ROADMAP.md](ROADMAP.md) | Todos | Estado de 1.0.0 y próximos pasos no comprometidos |
+| [DENO.md](DENO.md) | Usuarios y soporte | Instalación y alternativas del runtime JavaScript de yt-dlp |
+| [ROADMAP.md](ROADMAP.md) | Todos | Estado de 1.1.0 y próximos pasos no comprometidos |
 | [assets/](assets/) | Todos | Capturas de interfaz y atribuciones |
 
 ## Documentos de proyecto

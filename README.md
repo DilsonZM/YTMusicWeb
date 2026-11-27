@@ -12,7 +12,7 @@
 [![Linux](https://img.shields.io/badge/Platform-Linux-FCC624?logo=linux&logoColor=black)](#requisitos)
 [![yt-dlp](https://img.shields.io/badge/yt--dlp-required-FF0000?logo=youtube&logoColor=white)](https://github.com/yt-dlp/yt-dlp)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-required-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
-[![Estado](https://img.shields.io/badge/Estado-1.0.0-ff647c)](CHANGELOG.md)
+[![Estado](https://img.shields.io/badge/Estado-1.1.0-ff647c)](CHANGELOG.md)
 
 [Características](#características) · [Inicio rápido](#inicio-rápido) · [CLI](#cli-heredado) · [Arquitectura](#arquitectura) · [Pruebas](#pruebas) · [Documentación](#documentación)
 
@@ -29,13 +29,22 @@ otros destinos, formatos y calidades. Conserva el CLI original `ytmusic.py`.
 > ni a los fabricantes de estéreos.
 
 <p align="center">
-  <img src="docs/assets/ui-dark-full.png" alt="Interfaz de YTMusic Web en tema oscuro" width="1100">
+  <img src="docs/assets/v1.1.0/after/desktop/01-playlist-53.png" alt="Lista unificada de YTMusic Web 1.1.0 con 53 canciones" width="1100">
 </p>
 
+<p align="center"><sub>Lista única con selección, estado y destino visible · 1366×768</sub></p>
+
+> Capturas de la validación de 1.1.0. El diagnóstico principal se capturó con Deno
+> 2.9.8 disponible; `07-diagnostics-sin-deno.png` conserva el estado con el aviso
+> ámbar para equipos sin ese runtime.
+
 <details>
-<summary>Ver tema claro</summary>
+<summary>Ver tema claro y trabajo completado</summary>
 <p align="center">
-  <img src="docs/assets/ui-light.png" alt="Interfaz de YTMusic Web en tema claro" width="1100">
+  <img src="docs/assets/v1.1.0/after/desktop/05-light.png" alt="Interfaz de YTMusic Web 1.1.0 en tema claro" width="1100">
+</p>
+<p align="center">
+  <img src="docs/assets/v1.1.0/after/desktop/02-completed.png" alt="Trabajo completado en YTMusic Web 1.1.0" width="1100">
 </p>
 </details>
 
@@ -48,7 +57,7 @@ otros destinos, formatos y calidades. Conserva el CLI original `ytmusic.py`.
 | Audio MP3/M4A/OPUS/FLAC/original | Implementado y probado |
 | AVI Xvid y MP4 | Implementado, con AVI/MP4 reales verificados |
 | Gestión de trabajos y cancelación | Implementada y probada |
-| Suite automatizada | **127 tests** (125 ejecutados + 2 reales opcionales omitidos por defecto) |
+| Suite automatizada | **131 tests** (129 ejecutados + 2 reales opcionales omitidos por defecto) |
 | Pruebas reales de red | **2/2 correctas** con `YTMWEB_REAL_TESTS=1` |
 | Prueba física SoundStream/USB/SD | **Pendiente**; no se declara realizada |
 
@@ -60,10 +69,20 @@ concreto de estéreo. Prueba un archivo antes de convertir una playlist completa
 ### Biblioteca e interfaz
 
 - Análisis de vídeos, playlists, canales y enlaces de YouTube Music.
-- Lista con miniaturas, duración, disponibilidad y filtro por título, artista o canal.
-- Todas las canciones disponibles seleccionadas por defecto.
-- Selección con clic, barra espaciadora, flechas, Todo/Nada/Invertir y visibles.
-- Perfiles rápidos y control manual de todos los parámetros.
+- **Una sola lista** que integra selección, progreso, etapa y resultado; no hay un
+  segundo listado de trabajo.
+- Miniaturas, duración, disponibilidad, filtro y orden por título, artista,
+  duración o estado.
+- Todas las canciones disponibles seleccionadas por defecto; selección con clic,
+  barra espaciadora, flechas, Todo/Nada/Invertir y visibles.
+- Densidad compacta/normal, opción de seguir la canción actual y filtros por estado.
+- Estados semánticos por etapa: una canción completada nunca muestra una barra roja.
+- **Destino siempre visible** con unidad, espacio, FAT32, subcarpeta por playlist y
+  previsualización de la ruta final.
+- Perfiles rápidos, configuración avanzada plegable y control manual de parámetros.
+- Barra de actividad y registro plegable con filtros, copia y exportación.
+- Resumen final con archivos, tiempos por etapa, avisos agrupados y exportación.
+- Diagnóstico del motor y avisos de yt-dlp/Deno agrupados y deduplicados.
 - Tema oscuro por defecto, tema claro y modo según el sistema.
 - Diseño responsive, skeletons, estados vacíos, notificaciones y navegación por teclado.
 - Recuperación del trabajo activo al recargar el navegador.
@@ -114,7 +133,7 @@ concreto de estéreo. Prueba un archivo antes de convertir una playlist completa
 | Python | **3.11 o posterior** (validado con 3.15.2) |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Actualizado; obligatorio |
 | [FFmpeg](https://ffmpeg.org/) | `ffmpeg` y `ffprobe` en `PATH` |
-| deno | Opcional; mejora la extracción de formatos de YouTube |
+| deno | Opcional pero recomendado; la app detecta `~/.deno/bin` y enlaza [`docs/DENO.md`](docs/DENO.md) |
 | mutagen | Opcional para el CLI en OPUS/FLAC; la web no lo requiere |
 
 No se necesitan paquetes Python adicionales ni base de datos. La persistencia es JSON.
@@ -293,10 +312,10 @@ El destino por defecto es `~/Music`. No se almacenan cookies, tokens ni credenci
 python3 -m unittest discover -s tests -v
 ```
 
-Resultado local: **127 tests**, 125 ejecutados y 2 pruebas reales opcionales omitidas.
+Resultado local: **131 tests**, 129 ejecutados y 2 pruebas reales opcionales omitidas.
 
 ```text
-Ran 127 tests in 61.755s
+Ran 131 tests in 73.3s
 OK (skipped=2)
 ```
 
@@ -322,8 +341,10 @@ y cómo reportar un problema de forma privada.
 ## Limitaciones conocidas
 
 - La prueba física en un SoundStream 7" y en un USB/SD FAT32 real está pendiente.
-- `deno` no está instalado en el entorno de validación; algunas calidades de YouTube
-  pueden faltar y la aplicación lo advierte.
+- Si Deno no está instalado, algunas calidades de YouTube pueden faltar y la app lo
+  advierte. YTMusic Web detecta una instalación local en `~/.deno/bin` aunque no esté
+  en el `PATH` del shell; instalación oficial y alternativas en
+  [`docs/DENO.md`](docs/DENO.md). No se instala automáticamente.
 - La web no gestiona cookies/edad por seguridad; el CLI sí las admite.
 - OPUS con carátula puede no incrustarse según FFmpeg; se conservan las etiquetas y
   se informa de la limitación.
@@ -339,6 +360,7 @@ y cómo reportar un problema de forma privada.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Componentes, flujos, estados, concurrencia y decisiones |
 | [docs/API.md](docs/API.md) | Contratos REST, autenticación, ejemplos y errores |
 | [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | MP3, AVI, MP4, FAT32 y SoundStream |
+| [docs/DENO.md](docs/DENO.md) | Runtime JavaScript de yt-dlp: Deno, Node, QuickJS y Bun |
 | [docs/TESTING.md](docs/TESTING.md) | Pruebas, evidencia FFprobe, UI y pendientes físicos |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Próximos pasos y alcance futuro |
 | [PLAN.md](PLAN.md) | Plan de fases y criterios de aceptación |

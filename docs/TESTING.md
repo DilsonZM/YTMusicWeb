@@ -11,15 +11,17 @@ Fecha de la validación: 2026-11-27.
 | Componente | Valor |
 |---|---|
 | Python | 3.15.2 |
-| yt-dlp | 2026.10.26 |
+| yt-dlp | 2026.11.23 (se actualizó durante el cierre de 1.1.0) |
 | FFmpeg / FFprobe | 9.0.2 |
 | Mutagen | no instalado |
-| deno | no instalado |
+| deno | 2.9.8 (instalación local en `~/.deno/bin`) |
 | Navegador de UI | Chrome 157.0.8103.78 (headless, Flatpak), CDP en `127.0.0.1:9224` |
 | Unidad extraíble física | no disponible; `/mnt/usb` pertenece al filesystem raíz |
 
-Los avisos de yt-dlp por falta de runtime JavaScript se registraron y se muestran al
-usuario. No se instalaron dependencias automáticamente.
+La app no instala dependencias automáticamente. Durante el cierre se instaló Deno
+2.9.8 de forma local, se actualizó yt-dlp a 2026.11.23 y se comprobó que la app
+detecta `~/.deno/bin` aunque esa ruta no esté en el `PATH` del shell. El aviso de
+runtime ausente sigue implementado para equipos sin Deno.
 
 ## 2. Suite automatizada
 
@@ -27,15 +29,15 @@ usuario. No se instalaron dependencias automáticamente.
 python3 -m unittest discover -s tests -v
 ```
 
-Resultado final:
+Resultado final de 1.1.0:
 
 ```text
-Ran 127 tests in 61.755s
+Ran 131 tests in 73.3s
 OK (skipped=2)
 ```
 
-También se ejecutó la misma suite con **Python 3.11.16**: 127 tests, 2 opcionales
-omitidos, OK. Esto respalda la matriz de integración continua (3.11 y 3.12).
+La suite de 1.0.0 también se ejecutó con **Python 3.11.16** (127 tests, 2 omitidos,
+OK), lo que respalda la matriz de integración continua (3.11 y 3.12).
 
 Los dos tests omitidos son `tests/test_real_network.py`, que solo se ejecutan con
 `YTMWEB_REAL_TESTS=1` para no depender de la red ni descargar sin intención. Ejecución
@@ -68,9 +70,10 @@ OK
 | Metadatos | `test_metadata.py` | Limpieza conservadora, artista/título, carátula, ID3, MB caído/caché |
 | Validación | `test_validation.py` | FFprobe, ID3 binario, AVI, MP4, errores esperados |
 | Pipeline | `test_pipeline.py` | Audio, video+MP3+original, organización, duplicados, cancelación, fallo |
-| Gestor | `test_jobs.py` | Cola serial, estados, logs incrementales, cancelación, retry, progreso monotónico |
-| API/seguridad | `test_api.py` | Token, Host/Origin, estáticos, traversal, límites, inspección, jobs, keep-alive |
+| Gestor | `test_jobs.py` | Cola serial, estados, logs incrementales, cancelación, retry, `client_key`, tiempos por etapa, progreso monotónico |
+| API/seguridad | `test_api.py` | Token, Host/Origin, estáticos, traversal, límites, inspección, jobs, `client_key`, diagnóstico, keep-alive |
 | Procesos | `test_process_runner.py` | stdout, timeout, cancelación por grupo, límites de captura |
+| Rutas de runtime | `test_runtime_paths.py` | Detección de `~/.deno/bin`, PATH sin duplicados |
 | Red real opcional | `test_real_network.py` | Análisis y MP3 real de Big Buck Bunny |
 
 ## 3. Evidencia real de YouTube
@@ -84,6 +87,9 @@ técnicas.
 - Análisis real: 1 entrada, duración 635 s, artista/canal `Blender`, disponible.
 - Job real de audio: completado, 1/1, MP3 25.410.279 bytes.
 - Job real de video 240p: completado, 1/1, tres salidas (AVI + MP3 + MP4 original).
+- Job real con Deno 2.9.8 + yt-dlp 2026.11.23: completado, 1/1, MP3 25.412.343
+  bytes; sin avisos de runtime JavaScript ni de resolución de retos. El único aviso
+  fue `Unknown codec iamf.001.001.Opus`, un códec experimental no usado en la salida.
 
 ### Job de video
 
@@ -163,6 +169,55 @@ caché local se probó con un lookup falso; el modo sin red se cubre con
 
 ## 4. Validación de interfaz
 
+### 4.1 Rediseño 1.1.0
+
+La UI de 1.1.0 se validó en Chrome 157 headless mediante CDP, con capturas before/after
+en `docs/assets/v1.1.0/`.
+
+- Lista real de **53 canciones** (`Lo mejor de Silvestre dangond`): 53/53
+  seleccionadas, duración 3 h 56 min, estimación 567,3 MB, sin filas duplicadas y con
+  el destino fijo visible.
+- 1366×768: cabecera, URL, playlist, destino, ruta final y botón **Descargar** visibles
+  al 100 % de zoom; configuración avanzada plegada y completamente visible.
+- 1280×600: se oculta el título redundante de Perfil para que quepa la configuración
+  avanzada; el botón de descarga sigue visible.
+- 1920×1080 y 820×1180: layout de dos y una columna sin desbordamiento horizontal.
+- 390×844: una columna, barra de URL apilada, filas de 48 px sin estado redundante en
+  modo inactivo, configuración y botón accesibles con scroll de documento.
+- Tema oscuro y claro; el texto de filas completadas conserva contraste.
+- Trabajo real Big Buck Bunny: fila completada en verde, resumen con 1 archivo,
+  timings por etapa y aviso Deno único cuando falta el runtime.
+- Diagnóstico final con Deno 2.9.8 y yt-dlp 2026.11.23: sin advertencias, píldora
+  verde y versiones visibles; la app añade `~/.deno/bin` a su propio `PATH`.
+- Trabajo fallido (`9jJZz6-TklA`): fila `Error` en rojo, mensaje, botón de reintento
+  y resumen con 1 fallida; recargar conserva el estado.
+- Cancelación desde la UI: confirmación, 2 canceladas, 0 archivos parciales, sin
+  procesos `yt-dlp`/FFmpeg huérfanos.
+- Recuperación al recargar: se restauran trabajo, destino, perfil y selección; el
+  destino mostrado coincide con el del trabajo.
+- Registro plegable con filtros, autoscroll, copia y exportación; diálogo de
+  diagnóstico con dependencias, rutas, límites y runtimes JavaScript.
+- Navegador de carpetas y creación/selección de carpeta comprobados en 1.0.0 y
+  conservados sin cambios.
+
+### 4.2 Rendimiento de listas largas
+
+Medición con la interfaz real y un servidor de fixtures local, sin descargar medios.
+El máximo funcional de la app es 500 entradas.
+
+| Filas | Render inicial | Nodos DOM | Scroll (media/p95) | Selección Todo/Nada |
+|---:|---:|---:|---:|---:|
+| 100 | ≈0,26 s | 3.076 | 16,7 / 16,9 ms | 8 ms |
+| 500 | ≈0,53 s | 12.676 | 20,1 / 33,4 ms | 261 ms |
+| 1000 | ≈1,15 s | 24.676 | 21,1 / 33,8 ms | 398 ms |
+
+Con 500 filas el scroll se mantiene fluido y el render queda por debajo de 0,6 s; no
+se requiere virtualización. Con 1000 (por encima del límite de la API) sigue siendo
+usable, aunque el filtrado/orden pesa más. El caso real de 53 filas renderiza en
+menos de 0,3 s.
+
+### 4.3 Validación de 1.0.0 conservada
+
 La UI se abrió en Chrome headless y se controló mediante CDP/Playwright:
 
 - Carga de la página, sin errores de consola ni violaciones de CSP.
@@ -185,11 +240,22 @@ La UI se abrió en Chrome headless y se controló mediante CDP/Playwright:
 - Resumen de un trabajo omitido por duplicado: muestra AVI, MP3 320 kbps/44.1 kHz/
   carátula y MP4, con tamaños; `jobSummary` visible y sin botón de cancelar.
 
-Capturas de referencia generadas por el navegador:
+Capturas de referencia de 1.1.0:
 
-- [`docs/assets/ui-dark.png`](assets/ui-dark.png)
-- [`docs/assets/ui-dark-full.png`](assets/ui-dark-full.png)
-- [`docs/assets/ui-light.png`](assets/ui-light.png)
+- [`docs/assets/v1.1.0/before/`](assets/v1.1.0/before/) — estado 1.0.0.
+- [`docs/assets/v1.1.0/after/desktop/01-playlist-53.png`](assets/v1.1.0/after/desktop/01-playlist-53.png)
+- [`docs/assets/v1.1.0/after/desktop/02-completed.png`](assets/v1.1.0/after/desktop/02-completed.png)
+- [`docs/assets/v1.1.0/after/desktop/03-summary.png`](assets/v1.1.0/after/desktop/03-summary.png)
+- [`docs/assets/v1.1.0/after/desktop/04-diagnostics.png`](assets/v1.1.0/after/desktop/04-diagnostics.png)
+- [`docs/assets/v1.1.0/after/desktop/05-light.png`](assets/v1.1.0/after/desktop/05-light.png)
+- [`docs/assets/v1.1.0/after/desktop/06-folder-browser.png`](assets/v1.1.0/after/desktop/06-folder-browser.png)
+- [`docs/assets/v1.1.0/after/desktop/07-diagnostics-sin-deno.png`](assets/v1.1.0/after/desktop/07-diagnostics-sin-deno.png) — estado con el aviso de Deno ausente.
+- [`docs/assets/v1.1.0/after/downloads/`](assets/v1.1.0/after/downloads/) — actividad,
+  cancelación, error y registro.
+- [`docs/assets/v1.1.0/after/responsive/`](assets/v1.1.0/after/responsive/) — 1280×600,
+  1920×1080, 820×1180 y 390×844.
+
+Las capturas de 1.0.0 siguen disponibles en `docs/assets/ui-*.png`.
 
 ## 5. Seguridad y robustez comprobadas
 

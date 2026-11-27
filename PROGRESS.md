@@ -14,6 +14,7 @@ Actualizado: 2026-11-27.
 | 5 — Gestor avanzado | completada | progreso, cancelación, reintentos, logs, resumen y recuperación al recargar |
 | 6 — Almacenamiento/Linux | completada | montajes, navegador, creación, espacio, FAT32, duplicados y lanzadores |
 | 7 — Estabilización/entrega | completada | 127 tests, pruebas reales, UI headless, documentación y revisión de seguridad |
+| 8 — Rediseño UX/UI 1.1.0 | completada | lista única, densidad, destino fijo, actividad, diagnóstico, tiempos y capturas |
 
 La única validación no realizada es la **prueba física** en un estéreo SoundStream real
 y en USB/SD real; se documenta como pendiente y no se declara como éxito.
@@ -121,6 +122,37 @@ error 501 en la siguiente petición keep-alive).
 - Repositorio publicado en <https://github.com/DilsonZM/YTMusicWeb>, rama `main`,
   con guía de contribución, política de seguridad, roadmap e integración continua.
 
+## Fase 8 — Rediseño UX/UI 1.1.0
+
+- Shell compacto con cabecera, barra de URL, workspace, destino fijo y pie de
+  descarga; sin dependencias nuevas.
+- Se unificó la playlist y el trabajo en una sola lista: cada canción conserva
+  selección, estado, progreso y resultado. Se eliminó el segundo listado completo.
+- Estados semánticos por etapa; completadas en verde, avisos en ámbar y errores en
+  rojo. Se eliminaron las barras rojas sobre canciones completadas.
+- Avisos de yt-dlp/Deno agrupados y deduplicados; el aviso genérico se traduce a un
+  mensaje único y el detalle técnico queda en el registro.
+- Tarjeta de destino con unidad, espacio, FAT32, subcarpeta por playlist y ruta
+  final; botón de descarga siempre visible en 1366×768.
+- Configuración avanzada plegable, perfiles, filtros, orden, densidad, seguimiento
+  de la canción actual y bloqueo de selección durante el trabajo.
+- Barra de actividad, registro plegable con filtros/copia/exportación, resumen final
+  con archivos, tiempos por etapa y advertencias.
+- Diagnóstico del motor con Python, plataforma, dependencias, rutas, límites y
+  runtimes JavaScript; documento `docs/DENO.md`.
+- Deno 2.9.8 instalado localmente en `~/.deno/bin`; la app añade esa ruta a su
+  propio `PATH` al arrancar, aunque el shell no la tenga. yt-dlp actualizado a
+  2026.11.23 para corregir la resolución de retos con el player actual.
+- Backend: `client_key` conservado de la API al trabajo y al reintento; tiempos por
+  etapa agregados en `summary.timings`; diagnóstico con detección de Node/Bun/QuickJS;
+  eliminación de llamadas duplicadas a FFprobe en conversión.
+- Pruebas de UI/CDP: 53 canciones reales, 1366×768, 1280×600, 1920×1080, 820×1180 y
+  390×844; listas sintéticas de 100/500/1000 filas; trabajo real, cancelación,
+  error, reintento, recarga, resumen, registro, diagnóstico y tema claro.
+- Rendimiento medido: 100 filas ≈0,26 s; 500 filas ≈0,53 s; 1000 filas ≈1,15 s de
+  render. El máximo funcional es 500; no se requiere virtualización en ese límite.
+- Suite ampliada a **131 tests** con `client_key`, tiempos por etapa, detección de rutas de Deno y estructura del diagnóstico.
+
 ## Decisiones y problemas corregidos
 
 1. Se mantuvo `ytmusic.py` intacto; la web usa el proyecto como raíz y reutiliza su
@@ -137,11 +169,14 @@ error 501 en la siguiente petición keep-alive).
 10. Se creó el repositorio Git local y se publicó en
     <https://github.com/DilsonZM/YTMusicWeb>, con autorización explícita del usuario.
     No se publicó contenido multimedia descargado.
+11. Deno se instaló localmente en `~/.deno/bin`; la app añade esa ruta a su propio
+    `PATH` al arrancar. Se actualizó yt-dlp a 2026.11.23 porque el player actual
+    exigía una versión más reciente para resolver los retos con EJS.
 
 ## Pendiente / próximos pasos
 
 - Probar físicamente MP3 y AVI en el SoundStream 7".
 - Probar USB/SD FAT32 real, desconexión y 4 GiB.
-- Instalar deno de forma voluntaria para más formatos (no se instaló).
+- Mantener yt-dlp y Deno actualizados; el diagnóstico recuerda comprobarlo.
 - Recuperación de trabajos tras reinicio del servidor.
 - Integración opcional de mutagen para carátula OPUS/FLAC en la web.

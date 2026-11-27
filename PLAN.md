@@ -138,6 +138,20 @@ incremental y usa `textContent` para datos externos. No hay dependencias Python 
 - Documentación: README, ARCHITECTURE, API, COMPATIBILITY, TESTING, CHANGELOG.
 - **Cierre:** app funcional, documentada, con pendientes físicos declarados.
 
+### Fase 8 — Rediseño UX/UI 1.1.0
+
+- Shell compacto y responsive; destino y botón de descarga siempre visibles en
+  1366×768, con configuración avanzada plegable y registro desplegable.
+- Lista única de playlist/trabajo con selección, progreso y resultado en la misma
+  fila; densidad compacta/normal, filtros por estado, orden y seguimiento.
+- Estados semánticos, avisos agrupados, resumen con tiempos por etapa, diagnóstico
+  del motor y guía Deno.
+- Backend mínimo: `client_key`, tiempos por etapa y diagnóstico de runtimes.
+- Pruebas de UI en varios viewports, listas reales/sintéticas y capturas before/after.
+- **Cierre:** flujo de descarga completo sin listas duplicadas, sin avisos repetidos
+  y sin barras rojas en canciones completadas; motor, CLI y API conservados. Deno
+  local detectado y yt-dlp actualizado durante la validación.
+
 ## 5. Riesgos y mitigaciones
 
 | Riesgo | Mitigación |
@@ -164,14 +178,17 @@ incremental y usa `textContent` para datos externos. No hay dependencias Python 
 
 ## 7. Estado de cierre (2026-11-27)
 
-Las fases 0–7 se completaron. La suite normal ejecuta 127 tests (2 reales de red
+Las fases 0–8 están completadas. La suite normal ejecuta 131 tests (2 reales de red
 omitidos por defecto) y la prueba real opcional pasa 2/2. Se validó la UI en Chrome
-headless con CDP: análisis, selección con espacio/clic, filtros, perfiles, temas,
-navegador de carpetas, recarga, cancelación y resumen.
+headless con CDP: análisis, lista unificada, selección, filtros, perfiles, temas,
+navegador de carpetas, recarga, cancelación, error, reintento y resumen. Se midieron
+listas de 53, 100, 500 y 1000 filas; con el máximo funcional de 500 no se necesita
+virtualización.
 
 Queda pendiente únicamente la prueba física en un estéreo SoundStream y en un
 USB/SD real; no se declara como realizada. El detalle de evidencias, decisiones y
 problemas corregidos está en `PROGRESS.md` y `docs/TESTING.md`.
 
-Repositorio publicado: <https://github.com/DilsonZM/YTMusicWeb> (rama `main`,
-tag `v1.0.0`).
+Repositorio publicado de 1.0.0: <https://github.com/DilsonZM/YTMusicWeb> (rama
+`main`, tag `v1.0.0`). Los cambios de 1.1.0 quedan preparados en el árbol de
+trabajo; no se han publicado ni etiquetado sin autorización expresa.

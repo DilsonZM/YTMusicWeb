@@ -18,7 +18,7 @@ from pathlib import Path
 
 APP_NAME = "ytmusic-web"
 APP_TITLE = "YTMusic Web"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 def _xdg(env_name: str, fallback: str) -> Path:

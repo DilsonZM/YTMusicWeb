@@ -143,6 +143,15 @@ class TestAPI(TemporaryWorkspace):
         self.assertEqual(result.status, 200)
         self.assertEqual(result.data["app"], "ytmusic-web")
         self.assertIn("dependencies", result.data)
+        diagnostics = result.data["diagnostics"]
+        self.assertIn("python", diagnostics)
+        self.assertIn("platform", diagnostics)
+        self.assertIn("warnings", diagnostics)
+        self.assertIn("js_runtimes", diagnostics)
+        self.assertIn("deno", diagnostics["js_runtimes"])
+        refreshed = self.request("/api/health?refresh=1", token=False)
+        self.assertEqual(refreshed.status, 200)
+        self.assertEqual(refreshed.data["status"], "ok")
 
     def test_token_required(self):
         result = self.request("/api/env", token=False)
@@ -305,6 +314,7 @@ class TestAPI(TemporaryWorkspace):
     def test_jobs_flow(self):
         payload = {
             "items": [{
+                "client_key": "aqz-KE-bpKQ:0",
                 "video_id": "aqz-KE-bpKQ", "title": "Canción",
                 "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
                 "duration": 10, "available": True,
@@ -329,6 +339,8 @@ class TestAPI(TemporaryWorkspace):
         result = self.request(f"/api/jobs/{job_id}")
         self.assertEqual(result.data["status"], "completed")
         self.assertEqual(result.data["counts"]["completed"], 1)
+        self.assertEqual(result.data["items"][0]["client_key"], "aqz-KE-bpKQ:0")
+        self.assertIn("timings", result.data["summary"])
         self.assertTrue(result.data["logs"]["entries"])
         cursor = result.data["logs"]["next_cursor"]
         result2 = self.request(f"/api/jobs/{job_id}?cursor={cursor}")

@@ -427,10 +427,11 @@ def encode_audio(
     run_ffmpeg(cmd, duration=duration, cancel_event=cancel_event, on_progress=on_progress, on_log=on_log)
     if not os.path.isfile(destination) or os.path.getsize(destination) <= 0:
         raise MediaError("FFmpeg no generó el archivo de audio.", code="EMPTY_OUTPUT")
+    destination_info = probe_media(destination)
     return ConversionResult(
         path=destination,
-        info=probe_media(destination),
-        duration=media_duration(probe_media(destination)),
+        info=destination_info,
+        duration=media_duration(destination_info),
         method=f"encode:{audio.get('format', 'mp3')}",
     )
 
@@ -452,10 +453,11 @@ def convert_avi(
     run_ffmpeg(cmd, duration=duration, cancel_event=cancel_event, on_progress=on_progress, on_log=on_log)
     if not os.path.isfile(destination) or os.path.getsize(destination) <= 0:
         raise MediaError("FFmpeg no generó el AVI.", code="EMPTY_OUTPUT")
+    destination_info = probe_media(destination)
     return ConversionResult(
         path=destination,
-        info=probe_media(destination),
-        duration=media_duration(probe_media(destination)),
+        info=destination_info,
+        duration=media_duration(destination_info),
         warnings=warnings,
         method="avi",
     )
@@ -487,10 +489,11 @@ def convert_mp4(
     run_ffmpeg(cmd, duration=duration, cancel_event=cancel_event, on_progress=on_progress, on_log=on_log)
     if not os.path.isfile(destination) or os.path.getsize(destination) <= 0:
         raise MediaError("FFmpeg no generó el MP4.", code="EMPTY_OUTPUT")
+    destination_info = probe_media(destination)
     return ConversionResult(
         path=destination,
-        info=probe_media(destination),
-        duration=media_duration(probe_media(destination)),
+        info=destination_info,
+        duration=media_duration(destination_info),
         warnings=warnings + (["MP4 recodificado explícitamente a H.264/AAC."] if not compatible else []),
         method="mp4_copy" if compatible else "mp4_transcode",
     )

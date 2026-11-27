@@ -141,8 +141,16 @@ class Job:
             if status:
                 if status not in ITEM_STATUSES:
                     logger.warning("Estado de ítem desconocido: %s", status)
-                else:
+                elif status != item.get("status"):
+                    now = time.monotonic()
+                    previous = item.get("status", "pending")
+                    since = item.get("_status_since")
+                    if previous not in ("pending", "completed", "failed", "cancelled", "skipped") and since:
+                        elapsed_stage = max(0.0, now - float(since))
+                        timings = item.setdefault("timings", {})
+                        timings[previous] = round(float(timings.get(previous, 0.0)) + elapsed_stage, 3)
                     item["status"] = status
+                    item["_status_since"] = now
                 if status in TERMINAL_STATUSES and item.get("progress", {}).get("percent") is None:
                     item["progress"]["percent"] = 100.0 if status == "completed" else None
             message = fields.pop("message", None)
@@ -272,10 +280,17 @@ class Job:
             progress = self._progress(counts)
             items = []
             files: list[dict[str, Any]] = []
+            stage_totals: dict[str, float] = {}
             for item in self.items:
                 item_copy = copy.deepcopy(item)
+                item_copy.pop("_status_since", None)
                 # No se exponen rutas internas salvo el espacio de trabajo de un
                 # fallo, que el usuario necesita para recuperar la fuente.
+                for stage, seconds in (item_copy.get("timings") or {}).items():
+                    try:
+                        stage_totals[stage] = round(stage_totals.get(stage, 0.0) + float(seconds), 3)
+                    except (TypeError, ValueError):
+                        continue
                 items.append(item_copy)
                 for output in item_copy.get("outputs") or []:
                     validation = output.get("validation") or {}
@@ -296,6 +311,7 @@ class Job:
                 "destination": (self.config.get("output") or {}).get("directory"),
                 "elapsed_seconds": progress["elapsed_seconds"],
                 "retry_of": self.retry_of,
+                "timings": stage_totals,
             }
             payload = {
                 "job_id": self.id,
@@ -412,6 +428,7 @@ class JobManager:
             retry_items = []
             for item in failed:
                 retry_items.append({
+                    "client_key": item.get("client_key"),
                     "id": item.get("video_id") or item.get("id"),
                     "video_id": item.get("video_id"),
                     "title": item.get("title"),
@@ -639,6 +656,7 @@ class JobManager:
 def _normalize_item(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "item_id": str(item.get("item_id") or uuid.uuid4().hex[:12]),
+        "client_key": str(item.get("client_key") or ""),
         "id": str(item.get("id") or item.get("video_id") or ""),
         "video_id": str(item.get("video_id") or item.get("id") or ""),
         "title": str(item.get("title") or "Sin título"),
@@ -659,6 +677,8 @@ def _normalize_item(item: dict[str, Any]) -> dict[str, Any]:
         "warnings": [],
         "outputs": [],
         "attempts": 0,
+        "timings": {},
+        "_status_since": time.monotonic(),
     }
 
 

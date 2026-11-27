@@ -59,6 +59,33 @@ Disco local / USB / SD
 Se añadieron `core/pipeline.py` y `core/server.py` respecto al árbol orientativo del
 prompt maestro para evitar un servidor monolítico. No cambia ningún contrato público.
 
+### 2.1 Interfaz 1.1.0
+
+La UI mantiene una sola colección de canciones (`state.items`) y superpone el estado
+del trabajo (`jobItem`) y del trabajo anterior en recuperaciones/reintentos. No existe
+un segundo listado completo: la playlist, la selección, el progreso y el resultado se
+pintan en la misma fila. Cada fila lleva `data-key`; `client_key` une la fila con el
+elemento del trabajo aunque se repita un `video_id`.
+
+El shell usa `100dvh` en escritorio: cabecera, barra de URL, workspace con playlist y
+configuración, destino fijo y pie de descarga. En pantallas estrechas pasa a una
+columna con scroll de documento. El destino, el espacio y la ruta final permanecen
+visibles; la configuración avanzada vive en un `<details>` y el registro en un panel
+plegable.
+
+Los estados de fila son semánticos y se derivan del estado del backend, nunca del
+texto del log. Los avisos genéricos de yt-dlp (runtime JavaScript/Deno, formatos)
+se canonizan y deduplican en la cabecera y en el resumen; el detalle técnico completo
+queda en el registro. La barra de actividad inferior solo se muestra mientras el
+trabajo está activo; al terminar, el resultado pasa a la franja de la playlist.
+
+El backend expone `client_key`, `timings` por etapa y `diagnostics` (Python,
+plataforma, dependencias, rutas y runtimes JavaScript). El frontend usa esos datos
+para la recuperación, el resumen y el diálogo de diagnóstico. Al arrancar,
+`core.server` añade `~/.deno/bin` al `PATH` del propio proceso si existe el
+binario, para que la detección y los subprocesos de yt-dlp no dependan del perfil
+del shell; no modifica el sistema ni instala nada.
+
 ## 3. Flujo de una canción
 
 1. **Crear trabajo:** el servidor valida elementos, URLs, perfil, configuración,
@@ -168,7 +195,8 @@ los logs. Los logs tienen `seq` monotónica y el cliente pide solo lo nuevo con
 3. **Carátula** ≤500 px por lado, proporción conservada y sin ampliación.
 4. **Escalado AVI/MP4** calculado en Python; nunca amplía, mantiene proporción y
    dimensiones pares.
-5. **Repositorio sin Git inicial**; no se hicieron commits.
+5. **Repositorio:** 1.0.0 está publicado con tag `v1.0.0`; los cambios de 1.1.0
+   permanecen en el árbol de trabajo y no se publican ni etiquetan sin autorización.
 6. **Cookies web** no expuestas por seguridad; el CLI conserva sus opciones.
 7. **OPUS y carátula** se intentan con FFmpeg; si el contenedor no lo permite se
    informa y se conservan las etiquetas. No se declara una carátula que no existe.
@@ -182,7 +210,9 @@ los logs. Los logs tienen `seq` monotónica y el cliente pide solo lo nuevo con
 ## 9. Limitaciones conocidas
 
 - YouTube cambia; se recomienda actualizar `yt-dlp`.
-- `deno` no está instalado en el entorno de validación; algunas calidades pueden faltar.
+- Si `deno` falta, algunas calidades pueden faltar; la app lo detecta, lo advierte y
+  busca una instalación local en `~/.deno/bin` antes de ejecutar yt-dlp. La
+  instalación oficial y las alternativas están en [`DENO.md`](DENO.md).
 - La validación técnica no garantiza compatibilidad física con un SoundStream concreto.
 - No hay USB/SD físico conectado en el entorno de pruebas; FAT32 se prueba con mocks y
   límites, no con hardware.

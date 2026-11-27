@@ -169,6 +169,35 @@ class TestJobs(TemporaryWorkspace):
         self._wait(job.id)
         self.assertFalse(any(item["job_id"] == job.id for item in [self.manager.active_job()] if item))
 
+    def test_client_key_survives_snapshot_and_retry(self):
+        items = self._items(["FAIL", "OK"])
+        items[0]["client_key"] = "abcdefghij0:7"
+        job = self.manager.create_job(items, self.config)
+        final = self._wait(job.id)
+        self.assertEqual(final["items"][0]["client_key"], "abcdefghij0:7")
+        retry = self.manager.retry(job.id)
+        retry_final = self._wait(retry.id)
+        self.assertEqual(retry_final["items"][0]["client_key"], "abcdefghij0:7")
+
+    def test_stage_timings_are_aggregated_and_not_exposed_as_private_fields(self):
+        item = _normalize_item({
+            "id": "abcdefghijk", "title": "A",
+            "url": "https://www.youtube.com/watch?v=abcdefghijk",
+        })
+        job = Job(id="job", config=self.config, items=[item])
+        item_id = item["item_id"]
+        job.update_item(item_id, status="downloading")
+        time.sleep(0.02)
+        job.update_item(item_id, status="converting")
+        time.sleep(0.01)
+        job.update_item(item_id, status="completed")
+        snapshot = job.snapshot(include_logs=False)
+        timings = snapshot["summary"]["timings"]
+        self.assertGreater(timings.get("downloading", 0), 0)
+        self.assertGreater(timings.get("converting", 0), 0)
+        self.assertNotIn("_status_since", snapshot["items"][0])
+        self.assertGreater(snapshot["items"][0]["timings"]["downloading"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

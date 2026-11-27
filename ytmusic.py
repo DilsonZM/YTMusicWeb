@@ -40,7 +40,7 @@ from importlib.util import find_spec
 from urllib import parse, request
 from urllib.error import HTTPError, URLError
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 DEFAULT_OUTPUT = os.path.expanduser("~/Music")
 DEFAULT_ARCHIVE = os.path.expanduser("~/.cache/ytmusic/archive.txt")
 

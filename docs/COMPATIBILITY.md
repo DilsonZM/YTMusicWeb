@@ -145,5 +145,6 @@ técnicamente y lo pendiente de prueba física.
 - `yt-dlp` actualizado.
 - FFmpeg/FFprobe con `libmp3lame`, `mpeg4`, AAC y, si se usa recodificación MP4,
   `libx264` o `libopenh264`.
-- `deno` opcional mejora la resolución de retos de YouTube.
+- Deno es opcional pero recomendado por yt-dlp para resolver retos de YouTube; ver
+  [`DENO.md`](DENO.md).
 - `mutagen` opcional para el CLI en OPUS/FLAC; la web no depende de él.

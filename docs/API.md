@@ -84,16 +84,33 @@ Sin token. Respuesta `200`:
   "success": true,
   "data": {
     "app": "ytmusic-web",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "status": "ok",
     "ok": true,
     "dependencies": {
-      "yt_dlp": {"available": true, "version": "2026.10.26", "path": "..."},
+      "yt_dlp": {"available": true, "version": "2026.11.23", "path": "..."},
       "ffmpeg": {"available": true, "version": "...", "path": "..."},
       "ffprobe": {"available": true, "version": "...", "path": "..."},
       "deno": {"available": false, "version": null, "path": null},
+      "node": {"available": true, "version": "v22.23.4", "path": "..."},
+      "bun": {"available": false, "version": null, "path": null},
+      "quickjs": {"available": false, "version": null, "path": null},
       "mutagen": {"available": false, "version": "opcional"},
       "xdg_open": {"available": true, "version": "disponible"}
+    },
+    "diagnostics": {
+      "python": "3.15.2",
+      "platform": "Linux-...",
+      "architecture": "x86_64",
+      "warnings": [
+        "Deno no está instalado. Node está disponible, pero yt-dlp no lo usa por defecto..."
+      ],
+      "js_runtimes": {
+        "deno": {"available": false, "version": null, "path": null},
+        "node": {"available": true, "version": "v22.23.4", "path": "..."},
+        "bun": {"available": false, "version": null, "path": null},
+        "quickjs": {"available": false, "version": null, "path": null}
+      }
     },
     "uptime_seconds": 12,
     "server_time": "2026-11-27T15:00:00Z",
@@ -102,7 +119,16 @@ Sin token. Respuesta `200`:
 }
 ```
 
-`status` es `degraded` si falta yt-dlp, FFmpeg o FFprobe.
+`status` es `degraded` si falta yt-dlp, FFmpeg o FFprobe. Las dependencias se cachean
+al arrancar. Añade `?refresh=1` para recalcularlas y detectar, por ejemplo, Deno
+instalado después de abrir la app:
+
+```text
+GET /api/health?refresh=1
+```
+
+El botón **Actualizar** del diálogo de diagnóstico usa esa variante; la carga normal
+de la interfaz usa la caché para arrancar en milisegundos.
 
 ### 2.2 `GET /api/env`
 
@@ -194,6 +220,7 @@ acepta `"wait": true` para obtener el resultado final en una sola petición.
 {
   "items": [
     {
+      "client_key": "video_id:0",
       "id": "video_id",
       "video_id": "video_id",
       "title": "Nombre de canción",
@@ -230,6 +257,10 @@ acepta `"wait": true` para obtener el resultado final en una sola petición.
 Reglas:
 
 - `items`: 1–1000. Se valida/deriva el `video_id`; la URL se reconstruye desde el ID.
+- `client_key` (opcional): identificador de la fila en la interfaz. Permite conservar
+  la correspondencia exacta cuando una playlist repite el mismo `video_id`. Se
+  sanea (solo letras, números, `_ . : -`, máximo 120 caracteres) y se conserva en
+  el trabajo y en el reintento. Si falta, el servidor usa `video_id:índice`.
 - `mode`: `audio` o `video`.
 - `profile`: `car_audio`, `car_video`, `max_fidelity`, `video_original`, `complete`,
   `custom`.
@@ -279,6 +310,7 @@ Respuesta:
     "items": [
       {
         "item_id": "27da7a1acbd2",
+        "client_key": "aqz-KE-bpKQ:0",
         "video_id": "aqz-KE-bpKQ",
         "title": "...",
         "status": "downloading",
@@ -291,7 +323,8 @@ Respuesta:
         "error": null,
         "warnings": [],
         "outputs": [],
-        "attempts": 1
+        "attempts": 1,
+        "timings": {"downloading": 2.41, "converting": 1.08}
       }
     ],
     "counts": {
@@ -307,7 +340,9 @@ Respuesta:
     },
     "summary": {
       "files": [], "outputs": 0, "bytes": 0,
-      "destination": "/home/usuario/Music", "elapsed_seconds": 12
+      "destination": "/home/usuario/Music", "elapsed_seconds": 12,
+      "retry_of": null,
+      "timings": {"downloading": 2.41, "converting": 1.08, "tagging": 0.32}
     },
     "logs": {
       "entries": [{"seq": 1, "ts": "...", "level": "INFO", "message": "...", "item_id": null}],
@@ -328,6 +363,10 @@ Estados de canción: `pending`, `inspecting`, `downloading`, `converting`,
 `enriching`, `tagging`, `validating`, `saving`, `completed`, `skipped`, `failed`,
 `cancelled`.
 
+`timings` acumula segundos por etapa activa (descarga, conversión, enriquecimiento,
+etiquetado, validación, publicación). En `summary.timings` se suman todos los
+elementos del trabajo. Las etapas sin medición no aparecen.
+
 Log incremental: envía `cursor=next_cursor` para recibir solo entradas nuevas. Si
 `truncated` es `true`, el buffer recortó entradas antiguas; el cliente debe asumir un
 hueco y puede recargar el historial visible.
@@ -341,9 +380,9 @@ limita a 100.
 de procesos actual y detiene la cola. Responde `409` si el trabajo ya terminó.
 
 `POST /api/jobs/{id}/retry`: crea un trabajo nuevo solo con las canciones `failed`,
-conservando la configuración original. Las salidas ya validadas se reutilizan mediante
-el historial. Respuesta `202` con `{job_id, status, retry_of}`. `409` si no hay
-fallidas.
+conservando la configuración original y el `client_key` de cada fila. Las salidas ya
+validadas se reutilizan mediante el historial. Respuesta `202` con
+`{job_id, status, retry_of}`. `409` si no hay fallidas.
 
 ### 2.7 Preferencias y perfiles
 

@@ -1,5 +1,67 @@
 # Changelog
 
+## [1.1.0] — 2026-11-27
+
+Rediseño de experiencia, densidad y descarga sobre el motor y el CLI de 1.0.0. No se
+reescribió el pipeline ni se añadieron frameworks, CDN ni dependencias Python.
+
+### Corregido
+
+- **Lista duplicada:** la playlist y el trabajo comparten ahora una sola lista de
+  canciones; desaparece el segundo listado completo de resultados.
+- **Avisos Deno repetidos:** los mensajes genéricos de yt-dlp se agrupan y
+  deduplican en un único aviso comprensible, tanto durante la descarga como en el
+  resumen.
+- **Barras rojas sobre canciones completadas:** el color de cada fila y de su barra
+  es ahora semántico (azul para descarga, violeta para conversión, verde para
+  completada, ámbar para aviso, rojo solo para error). Una canción completada no
+  muestra rojo.
+- **Configuración y destino cortados:** destino, espacio, ruta final y botón de
+  descarga permanecen visibles en 1366×768; la configuración avanzada se pliega y
+  el panel se desplaza sin romper el layout.
+- **Recuperación tras recargar:** el destino, el perfil y los tiempos del trabajo
+  recuperado se sincronizan con la configuración mostrada.
+- **Resumen:** los avisos ya no se duplican y el diálogo cabe en pantallas
+  compactas.
+
+### Añadido
+
+- Shell de aplicación con cabecera compacta, barra de URL, workspace y pie fijo.
+- Lista unificada con selección, progreso, etapa, velocidad, tamaño y resultado
+  final en la misma fila.
+- Modos de densidad compacta y normal, filtro por estado, orden por título,
+  artista, duración o estado y opción de seguir la canción actual.
+- Tarjeta de destino siempre visible con unidad, espacio libre, aviso FAT32,
+  subcarpeta por playlist y previsualización de la ruta final.
+- Barra de actividad inferior y registro plegable con filtros, autoscroll, copia y
+  exportación.
+- Resumen final con archivos, tamaños, tiempos por etapa, advertencias agrupadas y
+  exportación JSON.
+- Diálogo de diagnóstico del motor con versiones, Python, plataforma, rutas,
+  límites y estado de los runtimes JavaScript.
+- Detección automática de Deno en `~/.deno/bin`, aunque el lanzador no herede esa
+  ruta del `PATH` del shell.
+- `client_key` en la API y en los trabajos para conservar la correspondencia exacta
+  entre canciones aunque se repita un `video_id`.
+- Tiempos por etapa por canción y agregados por trabajo (`summary.timings`).
+- Documento [`docs/DENO.md`](docs/DENO.md) con la instalación oficial y las
+  alternativas de runtime JavaScript de yt-dlp.
+
+### Conservado
+
+- Motor de descarga, conversión, metadatos, validación, staging y publicación.
+- CLI `ytmusic.py`, argumentos y comportamiento.
+- API, token, Host/Origin, límites, CSP y navegador de carpetas restringido.
+- Perfiles, formatos, FAT32, duplicados, cancelación y reintento de fallidas.
+
+### Limitaciones conocidas
+
+- La prueba física en SoundStream/USB/SD FAT32 sigue pendiente.
+- Deno no se instala automáticamente; sin él algunas calidades de YouTube pueden
+  faltar y la interfaz lo advierte.
+- La recuperación tras reiniciar el servidor sigue fuera de alcance; recargar el
+  navegador sí recupera el trabajo mientras el servidor viva.
+
 ## [1.0.0] — 2026-11-27
 
 Primera versión completa de YTMusic Web, manteniendo el CLI existente.
