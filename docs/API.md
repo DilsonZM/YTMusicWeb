@@ -1,5 +1,9 @@
 # API de YTMusic Web
 
+[← Volver al README](../README.md) · [Índice de documentación](README.md)
+
+---
+
 ## 1. Generalidades
 
 - Base: `http://127.0.0.1:8765` (puerto configurable).

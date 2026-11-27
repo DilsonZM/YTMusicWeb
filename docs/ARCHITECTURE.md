@@ -1,5 +1,9 @@
 # Arquitectura de YTMusic Web
 
+[← Volver al README](../README.md) · [Índice de documentación](README.md)
+
+---
+
 ## 1. Visión general
 
 YTMusic Web es una aplicación local de un solo usuario. Un servidor HTTP embebido

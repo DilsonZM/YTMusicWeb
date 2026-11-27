@@ -1,5 +1,9 @@
 # Compatibilidad multimedia y del estéreo
 
+[← Volver al README](../README.md) · [Índice de documentación](README.md)
+
+---
+
 ## 1. Objetivo
 
 El perfil **Audio para el carro** busca la combinación más ampliamente aceptada por

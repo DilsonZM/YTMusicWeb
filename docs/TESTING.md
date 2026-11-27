@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+[← Volver al README](../README.md) · [Índice de documentación](README.md)
+
+---
+
 Fecha de la validación: 2026-11-27.
 
 ## 1. Entorno de ejecución
@@ -29,6 +33,9 @@ Resultado final:
 Ran 127 tests in 61.755s
 OK (skipped=2)
 ```
+
+También se ejecutó la misma suite con **Python 3.11.16**: 127 tests, 2 opcionales
+omitidos, OK. Esto respalda la matriz de integración continua (3.11 y 3.12).
 
 Los dos tests omitidos son `tests/test_real_network.py`, que solo se ejecutan con
 `YTMWEB_REAL_TESTS=1` para no depender de la red ni descargar sin intención. Ejecución

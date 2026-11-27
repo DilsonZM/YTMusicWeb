@@ -4,6 +4,14 @@
 
 Primera versión completa de YTMusic Web, manteniendo el CLI existente.
 
+### Documentación y repositorio
+
+- README profesional con capturas, badges, arquitectura, estado del proyecto y
+  guía de inicio rápido.
+- Índice de documentación, política de seguridad, guía de contribución y roadmap.
+- Integración continua para ejecutar la suite en Python 3.11 y 3.12 con FFmpeg.
+- Publicación del repositorio en GitHub: <https://github.com/DilsonZM/YTMusicWeb>.
+
 ### Añadido
 
 - Servidor HTTP local en `127.0.0.1` con API REST/JSON, token de sesión y
